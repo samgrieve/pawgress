@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Application data (SQLite database, instance secret)
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Frontend
+node_modules/
+frontend/dist/
+frontend/*.tsbuildinfo
+backend/static/
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/

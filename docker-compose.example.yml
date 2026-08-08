@@ -1,0 +1,19 @@
+# Copy to docker-compose.yml and adjust. Everything else — pets, people,
+# reminder times, notification channel — is configured in the app itself.
+
+services:
+  pawgress:
+    image: ghcr.io/samgrieve/pawgress:latest
+    # To build locally instead of pulling:
+    # build: .
+    container_name: pawgress
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      # Holds the SQLite database. This is the only thing worth backing up.
+      - ./data:/data
+    environment:
+      # Only affects log timestamps; the app's own timezone is set in Settings.
+      TZ: Europe/London
+      PAWGRESS_LOG_LEVEL: INFO

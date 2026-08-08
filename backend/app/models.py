@@ -1,0 +1,296 @@
+"""Database models.
+
+Two principles run through this schema, both learned from the Home Assistant
+version this replaces:
+
+1. **Events are the source of truth.** There are no stored counters and no
+   stored "current record holder". Totals, leaderboards, records and streaks
+   are all derived from immutable rows at read time, so nothing can silently
+   revert to a default on restart.
+
+2. **Attribution lives in a join table.** Every walker on a walk gets a row in
+   `walk_participants`, so personal stats credit "also" walkers by
+   construction rather than by remembering to increment a second counter.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    TypeDecorator,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+FEED_SOURCES = ("kiosk", "nfc", "api", "manual", "import")
+MEALS = ("morning", "evening")
+
+
+class UTCDateTime(TypeDecorator):
+    """Stores aware datetimes as naive UTC, returns them aware.
+
+    SQLite has no timezone type. Rather than leave naive datetimes floating
+    around the codebase — where "is this local or UTC?" becomes a guessing game
+    — every datetime is aware at the Python boundary and converted here.
+    """
+
+    impl = DateTime
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect: Any) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            raise ValueError("refusing to store a naive datetime; pass an aware one")
+        return value.astimezone(UTC).replace(tzinfo=None)
+
+    def process_result_value(self, value: datetime | None, dialect: Any) -> datetime | None:
+        if value is None:
+            return None
+        return value.replace(tzinfo=UTC)
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+class Base(DeclarativeBase):
+    type_annotation_map = {dict[str, Any]: JSON}
+
+
+class HouseholdSettings(Base):
+    """Single-row table (id == 1) holding all household configuration."""
+
+    __tablename__ = "settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True, default=1)
+
+    household_name: Mapped[str] = mapped_column(String(120), default="Our Household")
+    timezone: Mapped[str] = mapped_column(String(64), default="Europe/London")
+
+    # Feeds
+    feed_cutoff_hour: Mapped[int] = mapped_column(Integer, default=14)
+
+    # Walk watchdog (all minutes)
+    walk_checkin_after_mins: Mapped[int] = mapped_column(Integer, default=90)
+    walk_checkin_repeat_mins: Mapped[int] = mapped_column(Integer, default=60)
+    walk_autoclose_grace_mins: Mapped[int] = mapped_column(Integer, default=30)
+    walk_estimated_duration_mins: Mapped[int] = mapped_column(Integer, default=20)
+
+    # Reminders
+    daily_walk_target: Mapped[int] = mapped_column(Integer, default=2)
+    evening_reminder_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    evening_reminder_time: Mapped[str] = mapped_column(String(5), default="19:00")
+    weekly_summary_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    weekly_summary_weekday: Mapped[int] = mapped_column(Integer, default=6)  # Mon=0 … Sun=6
+    weekly_summary_time: Mapped[str] = mapped_column(String(5), default="19:30")
+
+    # Milestones
+    walking_pace_kmh: Mapped[float] = mapped_column(Float, default=5.0)
+
+    # Notifications and integration
+    notify_channel: Mapped[str] = mapped_column(String(32), default="null")
+    notify_config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    event_webhook_url: Mapped[str] = mapped_column(String(500), default="")
+    public_base_url: Mapped[str] = mapped_column(String(500), default="")
+
+    # Access
+    app_password_hash: Mapped[str | None] = mapped_column(String(255), default=None)
+    iframe_ancestors: Mapped[str] = mapped_column(String(500), default="")
+
+    setup_complete: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now, onupdate=_now)
+
+
+class Pet(Base):
+    __tablename__ = "pets"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    species: Mapped[str] = mapped_column(String(40), default="dog")
+    emoji: Mapped[str] = mapped_column(String(16), default="🐾")
+    display_order: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+
+
+class Person(Base):
+    """A family member.
+
+    Never hard-deleted — deactivated instead, so historical feeds and walks
+    keep a real name against them.
+    """
+
+    __tablename__ = "people"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    colour: Mapped[str] = mapped_column(String(20), default="#4f8cff")
+    emoji: Mapped[str] = mapped_column(String(16), default="")
+    display_order: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+
+
+class Feed(Base):
+    __tablename__ = "feeds"
+    __table_args__ = (CheckConstraint("meal IN ('morning','evening')", name="ck_feeds_meal"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pet_id: Mapped[int] = mapped_column(ForeignKey("pets.id"), index=True)
+    person_id: Mapped[int] = mapped_column(ForeignKey("people.id"), index=True)
+    occurred_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    #: Frozen at write time from the local clock, so changing the cutoff later
+    #: never rewrites history.
+    meal: Mapped[str] = mapped_column(String(10))
+    note: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(16), default="api")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+    edited_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+
+    pet: Mapped[Pet] = relationship(lazy="joined")
+    person: Mapped[Person] = relationship(lazy="joined")
+
+
+class Walk(Base):
+    __tablename__ = "walks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pet_id: Mapped[int] = mapped_column(ForeignKey("pets.id"), index=True)
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    #: NULL means the walk is still in progress.
+    ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None, index=True)
+    duration_seconds: Mapped[int | None] = mapped_column(Integer, default=None)
+    #: True when the walk was auto-closed without anyone tapping "end".
+    is_estimated: Mapped[bool] = mapped_column(Boolean, default=False)
+    #: Estimated walks must never be able to set a "longest walk" record.
+    #: Stored rather than derived so a manual correction can flip it back on.
+    counts_for_records: Mapped[bool] = mapped_column(Boolean, default=True)
+    source: Mapped[str] = mapped_column(String(16), default="api")
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+    edited_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+
+    pet: Mapped[Pet] = relationship(lazy="joined")
+    participants: Mapped[list[WalkParticipant]] = relationship(
+        back_populates="walk", cascade="all, delete-orphan", lazy="selectin"
+    )
+    checkins: Mapped[list[WalkCheckin]] = relationship(
+        back_populates="walk", cascade="all, delete-orphan", lazy="selectin"
+    )
+
+
+class WalkParticipant(Base):
+    """Who walked. One row per walker; exactly one has `is_primary`."""
+
+    __tablename__ = "walk_participants"
+
+    walk_id: Mapped[int] = mapped_column(
+        ForeignKey("walks.id", ondelete="CASCADE"), primary_key=True
+    )
+    person_id: Mapped[int] = mapped_column(ForeignKey("people.id"), primary_key=True)
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    walk: Mapped[Walk] = relationship(back_populates="participants")
+    person: Mapped[Person] = relationship(lazy="joined")
+
+
+class WalkCheckin(Base):
+    """A "is the dog still out?" prompt and its response.
+
+    `next_check_at` is the deadline: pass it with `confirmed_at` still NULL and
+    the watchdog auto-closes the walk.
+    """
+
+    __tablename__ = "walk_checkins"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    walk_id: Mapped[int] = mapped_column(ForeignKey("walks.id", ondelete="CASCADE"), index=True)
+    prompted_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+    next_check_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    confirmed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+    confirmed_by_person_id: Mapped[int | None] = mapped_column(
+        ForeignKey("people.id"), default=None
+    )
+    #: Unguessable token backing a no-login confirm link, so the prompt works
+    #: from any push channel rather than only from HA actionable buttons.
+    confirm_token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+
+    walk: Mapped[Walk] = relationship(back_populates="checkins")
+
+
+class Milestone(Base):
+    """A distance landmark, reached via cumulative walking minutes."""
+
+    __tablename__ = "milestones"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(80), unique=True)
+    label: Mapped[str] = mapped_column(String(160))
+    description: Mapped[str] = mapped_column(Text, default="")
+    distance_km: Mapped[float] = mapped_column(Float)
+    #: How this distance was established. Kept because a previous guess was
+    #: wrong by nearly half, and a number without a provenance note is a guess.
+    source: Mapped[str] = mapped_column(String(255), default="")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class MilestoneAchievement(Base):
+    __tablename__ = "milestone_achievements"
+    __table_args__ = (UniqueConstraint("milestone_id", "pet_id", name="uq_milestone_achievement"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    milestone_id: Mapped[int] = mapped_column(
+        ForeignKey("milestones.id", ondelete="CASCADE"), index=True
+    )
+    pet_id: Mapped[int] = mapped_column(ForeignKey("pets.id"), index=True)
+    achieved_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+    total_minutes_at_time: Mapped[int] = mapped_column(Integer)
+    triggered_by_person_id: Mapped[int | None] = mapped_column(
+        ForeignKey("people.id"), default=None
+    )
+
+    milestone: Mapped[Milestone] = relationship(lazy="joined")
+
+
+class NotificationLog(Base):
+    __tablename__ = "notification_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(48), index=True)
+    title: Mapped[str] = mapped_column(String(255))
+    body: Mapped[str] = mapped_column(Text)
+    channel: Mapped[str] = mapped_column(String(32))
+    success: Mapped[bool] = mapped_column(Boolean, default=False)
+    error: Mapped[str] = mapped_column(Text, default="")
+    sent_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now, index=True)
+
+
+class JobRun(Base):
+    """Idempotency ledger for once-a-day jobs.
+
+    A container restart must not re-send the weekly summary, so each job
+    records the local date it ran for and refuses to run twice.
+    """
+
+    __tablename__ = "job_runs"
+    __table_args__ = (UniqueConstraint("job_key", "local_date", name="uq_job_run"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_key: Mapped[str] = mapped_column(String(48), index=True)
+    local_date: Mapped[date] = mapped_column(Date)
+    ran_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
