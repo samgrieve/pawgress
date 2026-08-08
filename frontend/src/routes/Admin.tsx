@@ -13,7 +13,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { useStatus } from "../api/StatusProvider";
 import { api } from "../api/client";
-import type { Milestone, Person, Settings } from "../api/types";
+import type { HealthTag, Milestone, Person, Settings } from "../api/types";
 import { useToast } from "../components/Toast";
 
 const CHANNELS = [
@@ -32,18 +32,21 @@ export function Admin() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
+  const [tags, setTags] = useState<HealthTag[]>([]);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const [nextSettings, nextPeople, nextMilestones] = await Promise.all([
+      const [nextSettings, nextPeople, nextMilestones, nextTags] = await Promise.all([
         api.settings(),
         api.people(true),
         api.milestones(),
+        api.healthTags(),
       ]);
       setSettings(nextSettings);
       setPeople(nextPeople);
       setMilestones(nextMilestones);
+      setTags(nextTags);
     } catch (err) {
       toast(err instanceof Error ? err.message : "Could not load settings", "error");
     }
@@ -111,6 +114,24 @@ export function Admin() {
           />
           <span className="field__hint">
             Currently {settings.timezone}. Day, week and month boundaries all follow it.
+          </span>
+        </div>
+        <div className="field">
+          <label className="field__label" htmlFor="weight-unit">
+            Weight unit
+          </label>
+          <select
+            id="weight-unit"
+            className="select"
+            value={settings.weight_unit}
+            onChange={(event) => save({ weight_unit: event.target.value as Settings["weight_unit"] })}
+          >
+            <option value="kg">Kilograms</option>
+            <option value="lb">Pounds</option>
+          </select>
+          <span className="field__hint">
+            Display only — weigh-ins are always stored in kilograms, so switching this never
+            changes a recorded number.
           </span>
         </div>
       </div>
@@ -251,6 +272,8 @@ export function Admin() {
         onPaceChange={(value) => save({ walking_pace_kmh: value })}
         onChanged={load}
       />
+
+      <TagsSection tags={tags} onChanged={load} />
 
       <AccessSection passwordSet={settings.password_set} onChanged={load} />
     </>
@@ -685,6 +708,115 @@ function MilestonesSection({
         ("as far as Newport to London") with real routed walking distances, run{" "}
         <code>pawgress milestones-route --from "…" --to "…"</code> in the container.
       </p>
+    </div>
+  );
+}
+
+/**
+ * Health tags.
+ *
+ * Nothing is created here — tags appear the first time someone types one on a
+ * note. This exists for the one thing use alone can't fix: after a year you
+ * have both "limp" and "limping", and renaming one onto the other folds them
+ * together rather than leaving the list slowly stop being useful.
+ */
+function TagsSection({ tags, onChanged }: { tags: HealthTag[]; onChanged: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+
+  const rename = async (tag: HealthTag) => {
+    const next = window.prompt(
+      `Rename "${tag.label}". Renaming it onto an existing tag merges the two.`,
+      tag.label,
+    );
+    if (next === null || next.trim() === tag.label) return;
+    setBusy(true);
+    try {
+      const result = await api.renameHealthTag(tag.id, next);
+      toast(
+        result.slug === tag.slug ? "Renamed" : `Now "${result.label}" — ${result.note_count} notes`,
+      );
+      onChanged();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not rename that", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (tag: HealthTag) => {
+    if (
+      !window.confirm(
+        `Delete "${tag.label}"? It comes off ${tag.note_count} ${
+          tag.note_count === 1 ? "note" : "notes"
+        }. The notes themselves are kept.`,
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.deleteHealthTag(tag.id);
+      toast("Tag deleted");
+      onChanged();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not delete that", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card">
+      <div className="card__title">
+        <span>Health tags</span>
+        <span>{tags.length}</span>
+      </div>
+      <p className="field__hint" style={{ marginTop: 0 }}>
+        Tags are created by typing them on a note. Suggested ones stay on the form even at zero
+        notes; the rest disappear when nothing uses them.
+      </p>
+      {tags.length === 0 ? (
+        <p className="muted">No tags yet.</p>
+      ) : (
+        <div className="list">
+          {tags.map((tag) => (
+            <div className="row" key={tag.id}>
+              <div className="row__main">
+                <div className="row__title">
+                  {tag.label}
+                  {tag.is_suggested && (
+                    <span className="badge" style={{ marginLeft: 8 }}>
+                      suggested
+                    </span>
+                  )}
+                </div>
+                <div className="row__sub">
+                  {tag.slug} · {tag.note_count} {tag.note_count === 1 ? "note" : "notes"}
+                </div>
+              </div>
+              <div className="btn-row">
+                <button
+                  type="button"
+                  className="btn btn--small"
+                  disabled={busy}
+                  onClick={() => rename(tag)}
+                >
+                  Rename
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--danger btn--small"
+                  disabled={busy}
+                  onClick={() => remove(tag)}
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

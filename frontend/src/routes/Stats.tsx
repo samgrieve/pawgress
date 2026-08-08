@@ -85,6 +85,12 @@ export function Stats() {
                 <div className="stat__value">{stats.totals.feeds}</div>
                 <div className="stat__label">Feeds</div>
               </div>
+              <div className="stat">
+                <div className="stat__value">{stats.totals.potty}</div>
+                <div className="stat__label">
+                  Potty{stats.totals.accidents > 0 && ` · ${stats.totals.accidents} indoors`}
+                </div>
+              </div>
             </div>
           </div>
 
@@ -197,7 +203,15 @@ export function Stats() {
                 <div className="stat__value">{stats.all_time.feeds}</div>
                 <div className="stat__label">Feeds</div>
               </div>
+              <div className="stat">
+                <div className="stat__value">{stats.all_time.potty}</div>
+                <div className="stat__label">Potty</div>
+              </div>
             </div>
+            <p className="field__hint" style={{ marginTop: 10 }}>
+              Weight and health notes live on the <strong>Health</strong> tab — they're about the
+              dog rather than the leaderboard.
+            </p>
           </div>
         </>
       )}

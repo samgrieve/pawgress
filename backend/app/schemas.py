@@ -7,10 +7,10 @@ contract worth stating.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 #: Placeholder returned in place of stored secrets. Sending it back unchanged
 #: means "keep what you already have", so the admin UI never has to re-enter a
@@ -20,6 +20,9 @@ SECRET_HINTS = ("token", "password", "secret", "key")
 
 Period = Literal["today", "week", "month", "all"]
 Source = Literal["kiosk", "nfc", "api", "manual", "import"]
+PottyKind = Literal["pee", "poo", "both"]
+HealthNoteKind = Literal["symptom", "vet", "behaviour", "incident", "other"]
+WeightUnit = Literal["kg", "lb"]
 
 
 class ORMModel(BaseModel):
@@ -101,6 +104,7 @@ class SettingsOut(ORMModel):
     weekly_summary_weekday: int
     weekly_summary_time: str
     walking_pace_kmh: float
+    weight_unit: WeightUnit
     notify_channel: str
     notify_config: dict[str, Any]
     event_webhook_url: str
@@ -126,6 +130,7 @@ class SettingsUpdate(BaseModel):
     weekly_summary_weekday: Annotated[int, Field(ge=0, le=6)] | None = None
     weekly_summary_time: str | None = None
     walking_pace_kmh: Annotated[float, Field(gt=0, le=20)] | None = None
+    weight_unit: WeightUnit | None = None
     notify_channel: str | None = None
     notify_config: dict[str, Any] | None = None
     event_webhook_url: str | None = None
@@ -289,12 +294,196 @@ class WalkOut(ORMModel):
 
 
 # --------------------------------------------------------------------------
+# Potty
+# --------------------------------------------------------------------------
+
+
+class PottyIn(BaseModel):
+    kind: PottyKind
+    pet_id: int | None = None
+    #: Optional by design: a one-tap kiosk log has nobody to attribute.
+    person_id: int | None = None
+    #: Omit for "now". Supplied when backfilling a missed entry.
+    occurred_at: datetime | None = None
+    #: Purina faecal score, 1–7.
+    consistency: Annotated[int, Field(ge=1, le=7)] | None = None
+    was_accident: bool = False
+    note: str = ""
+    source: Source = "api"
+    #: Set once the caller has re-prompted about a suspected double tap.
+    confirm: bool = False
+
+    @model_validator(mode="after")
+    def _consistency_needs_a_poo(self) -> PottyIn:
+        if self.consistency is not None and self.kind == "pee":
+            raise ValueError("consistency only applies to a poo")
+        return self
+
+
+class PottyUpdate(BaseModel):
+    kind: PottyKind | None = None
+    person_id: int | None = None
+    occurred_at: datetime | None = None
+    consistency: Annotated[int, Field(ge=1, le=7)] | None = None
+    was_accident: bool | None = None
+    note: str | None = None
+
+
+class PottyOut(ORMModel):
+    id: int
+    pet_id: int
+    pet_name: str
+    person_id: int | None
+    person_name: str | None
+    occurred_at: datetime
+    kind: PottyKind
+    consistency: int | None
+    was_accident: bool
+    note: str
+    source: str
+    edited_at: datetime | None
+
+
+class PottyDayOut(BaseModel):
+    """One local day's tally, for the 14-day strip on the health page."""
+
+    local_date: date
+    pees: int
+    poos: int
+    accidents: int
+
+
+class PottySummaryOut(BaseModel):
+    """All derived at read time — nothing here is stored."""
+
+    days: list[PottyDayOut]
+    total: int
+    accidents: int
+    per_day: float
+
+
+# --------------------------------------------------------------------------
+# Weight and health
+# --------------------------------------------------------------------------
+
+
+class WeightIn(BaseModel):
+    #: Kilograms. The frontend converts from the household's display unit.
+    value_kg: Annotated[float, Field(gt=0, le=200)]
+    pet_id: int | None = None
+    person_id: int | None = None
+    occurred_at: datetime | None = None
+    note: str = ""
+    source: Source = "api"
+
+
+class WeightUpdate(BaseModel):
+    value_kg: Annotated[float, Field(gt=0, le=200)] | None = None
+    person_id: int | None = None
+    occurred_at: datetime | None = None
+    note: str | None = None
+
+
+class WeightOut(ORMModel):
+    id: int
+    pet_id: int
+    pet_name: str
+    person_id: int | None
+    person_name: str | None
+    occurred_at: datetime
+    value_kg: float
+    note: str
+    source: str
+    edited_at: datetime | None
+
+
+class WeightPointOut(BaseModel):
+    occurred_at: datetime
+    value_kg: float
+
+
+class WeightSeriesOut(BaseModel):
+    """A weigh-in history and the two comparisons anyone actually asks for.
+
+    Points are returned raw rather than bucketed: weigh-ins are days or weeks
+    apart, so the readings *are* the series.
+    """
+
+    points: list[WeightPointOut]
+    latest: WeightPointOut | None = None
+    #: Against the reading before it.
+    change_kg: float | None = None
+    #: Against the nearest reading at least 30 days older, which is the
+    #: comparison that spots a slow drift.
+    change_kg_30d: float | None = None
+    unit: WeightUnit = "kg"
+
+
+class HealthNoteIn(BaseModel):
+    kind: HealthNoteKind
+    body: Annotated[str, Field(min_length=1)]
+    pet_id: int | None = None
+    person_id: int | None = None
+    occurred_at: datetime | None = None
+    #: Raw labels as typed. The service slugs them and gets-or-creates.
+    tags: list[str] = Field(default_factory=list)
+    resolved_at: datetime | None = None
+    source: Source = "api"
+
+
+class HealthNoteUpdate(BaseModel):
+    kind: HealthNoteKind | None = None
+    body: Annotated[str, Field(min_length=1)] | None = None
+    person_id: int | None = None
+    occurred_at: datetime | None = None
+    tags: list[str] | None = None
+    resolved_at: datetime | None = None
+    #: `resolved_at: null` is indistinguishable from "not supplied" in a PATCH,
+    #: so reopening a note is an explicit flag rather than a null.
+    reopen: bool = False
+
+
+class HealthNoteOut(ORMModel):
+    id: int
+    pet_id: int
+    pet_name: str
+    person_id: int | None
+    person_name: str | None
+    occurred_at: datetime
+    kind: HealthNoteKind
+    body: str
+    tags: list[str]
+    resolved_at: datetime | None
+    source: str
+    edited_at: datetime | None
+
+
+class HealthTagOut(BaseModel):
+    id: int
+    slug: str
+    label: str
+    is_suggested: bool
+    note_count: int
+
+
+class HealthTagUpdate(BaseModel):
+    #: Renaming onto an existing tag merges the two.
+    label: Annotated[str, Field(min_length=1, max_length=48)]
+
+
+# --------------------------------------------------------------------------
 # Status (also consumed by Home Assistant REST sensors — keep stable)
 # --------------------------------------------------------------------------
 
 
 class LastFedOut(BaseModel):
     at: datetime | None = None
+    person_name: str | None = None
+
+
+class LastPottyOut(BaseModel):
+    at: datetime | None = None
+    kind: PottyKind | None = None
     person_name: str | None = None
 
 
@@ -315,6 +504,14 @@ class StatusOut(BaseModel):
     streak_days: int
     daily_walk_target: int
     setup_complete: bool
+    # Added in 0.2. Appended rather than interleaved because HA REST sensors
+    # read this shape — fields may be added, never renamed or removed.
+    last_potty: LastPottyOut = Field(default_factory=LastPottyOut)
+    potty_today: int = 0
+    accidents_today: int = 0
+    latest_weight: WeightPointOut | None = None
+    weight_unit: WeightUnit = "kg"
+    open_health_notes: int = 0
 
 
 # --------------------------------------------------------------------------
@@ -343,6 +540,8 @@ class TotalsOut(BaseModel):
     walks: int
     walk_minutes: int
     feeds: int
+    potty: int = 0
+    accidents: int = 0
 
 
 class MilestoneOut(ORMModel):

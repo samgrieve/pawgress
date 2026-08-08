@@ -233,6 +233,20 @@ a {
   width: 100%;
 }
 
+/* Buttons sitting several-across in a card, sharing the row evenly but never
+   squeezing a label onto two lines. `min-width: max-content` is what forces
+   the wide one ("💧💩 Both") onto its own full-width row on a small phone
+   rather than letting it overflow its box. */
+.btn--tile {
+  flex: 1 1 auto;
+  /* Undoes `.btn--big`'s full-width rule, which would otherwise make every
+     tile claim its own row. */
+  width: auto;
+  min-width: max-content;
+  padding: 12px 12px;
+  white-space: nowrap;
+}
+
 .btn--huge {
   min-height: 96px;
   font-size: 1.4rem;
@@ -535,6 +549,10 @@ a {
 }
 
 .toast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   width: 100%;
   padding: 14px 18px;
   border-radius: var(--radius);
@@ -543,6 +561,31 @@ a {
   box-shadow: var(--shadow);
   font-weight: 600;
   animation: rise 0.2s ease;
+}
+
+/* The host ignores pointer events so a toast never blocks a tap underneath.
+   Its buttons have to opt back in. */
+.toast__actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+  pointer-events: auto;
+}
+
+.toast__action {
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-raised);
+  color: var(--accent-strong);
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.toast__action:active {
+  transform: scale(0.96);
 }
 
 .toast--success {
@@ -593,6 +636,208 @@ a {
 .tab[aria-selected="true"] {
   background: var(--bg-raised-2);
   color: var(--text);
+}
+
+/* --------------------------------------------------------- chips and tags */
+
+/* A row of small toggles: filters, note kinds, stool scores, suggested tags.
+   Selection is driven by aria-pressed, the same as `.person`. */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chips--scroll {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+
+.chips--scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.chip {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-raised-2);
+  color: var(--text-dim);
+  font-size: 0.95rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chip:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--bg-raised-2));
+  color: var(--text);
+}
+
+.chip--danger[aria-pressed="true"] {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 20%, var(--bg-raised-2));
+  color: var(--text);
+}
+
+.chip--small {
+  min-height: 34px;
+  padding: 0 10px;
+  font-size: 0.85rem;
+}
+
+/* A tag already attached to a note, with its remove affordance. */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-raised-2));
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+
+.tag--static {
+  padding: 2px 10px;
+  color: var(--text-dim);
+}
+
+.tag__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tag__remove:hover {
+  color: var(--danger);
+}
+
+/* The autocomplete list under the tag field. */
+.suggest {
+  position: relative;
+}
+
+.suggest__list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: var(--bg-raised-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.suggest__item {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.95rem;
+  text-align: left;
+  align-items: center;
+  cursor: pointer;
+}
+
+.suggest__item:hover,
+.suggest__item[aria-selected="true"] {
+  background: var(--bg-raised);
+}
+
+/* ---------------------------------------------------------------- charts */
+
+/* Hand-rolled inline SVG. The frontend has three dependencies and a charting
+   library for two small charts isn't a trade worth making. */
+.chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.chart__caption {
+  margin: 8px 0 0;
+  color: var(--text-dim);
+  font-size: 0.9rem;
+}
+
+.chart__label {
+  fill: var(--text-faint);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.weight-now {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.weight-now__value {
+  font-size: 2.4rem;
+  font-weight: 750;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.delta--up {
+  color: var(--warning);
+}
+
+.delta--down {
+  color: var(--accent-strong);
+}
+
+/* The days-elapsed figure on an unresolved note — the whole point of the
+   feature, so it is the biggest thing in the row. */
+.since {
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.since__value {
+  font-size: 1.15rem;
+  font-weight: 750;
+  line-height: 1.1;
+}
+
+.since__label {
+  font-size: 0.72rem;
+  color: var(--text-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 
 /* Standalone pages (NFC taps, confirm links, login) centre a single card. */
