@@ -15,6 +15,7 @@ data/
 # Frontend
 node_modules/
 frontend/dist/
+frontend/*.tsbuildinfo
 backend/static/
 
 # Editors and OS

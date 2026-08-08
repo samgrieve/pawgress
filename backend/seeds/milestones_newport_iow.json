@@ -1,0 +1,99 @@
+{
+  "name": "Newport, Isle of Wight",
+  "note": [
+    "Every distance here is either exact by definition or a published length for a",
+    "real waymarked walking route. None of them are estimates, and none are",
+    "straight-line distances presented as walking distances — an earlier version of",
+    "this feature shipped guessed figures that turned out to be wrong by nearly half.",
+    "The `source` field on each entry records where its number came from.",
+    "",
+    "To add point-to-point milestones ('as far as Newport to London'), run",
+    "`pawgress milestones-route` from a machine that can reach a routing API. It",
+    "computes real routed walking distances and records the API and date as the",
+    "source. Milestones are also fully editable in Admin.",
+    "",
+    "Mile-to-kilometre conversions use 1 mile = 1.609344 km."
+  ],
+  "milestones": [
+    {
+      "key": "first-10k",
+      "label": "The first ten kilometres",
+      "description": "A proper start. Only another 1,945 km to Land's End–John o' Groats.",
+      "distance_km": 10.0,
+      "source": "Exact by definition.",
+      "sort_order": 0
+    },
+    {
+      "key": "half-marathon",
+      "label": "A half marathon",
+      "description": "21.1 km — except spread over rather more mornings, and with more sniffing.",
+      "distance_km": 21.0975,
+      "source": "Exact by definition: half of 42.195 km.",
+      "sort_order": 1
+    },
+    {
+      "key": "tennyson-trail",
+      "label": "The Tennyson Trail",
+      "description": "Carisbrooke to Alum Bay, right across the Island — 14 miles of downland and the Needles at the end.",
+      "distance_km": 22.531,
+      "source": "Published trail length: 14 miles (Tennyson Trail, Isle of Wight; en.wikipedia.org/wiki/Tennyson_Trail).",
+      "sort_order": 2
+    },
+    {
+      "key": "marathon",
+      "label": "A marathon",
+      "description": "42.195 km. No medal, no foil blanket, but the dog would have won.",
+      "distance_km": 42.195,
+      "source": "Exact by definition: the standard marathon distance.",
+      "sort_order": 3
+    },
+    {
+      "key": "iow-coastal-path",
+      "label": "All the way around the Island",
+      "description": "The Isle of Wight Coastal Path — 70 miles, the whole coastline, Newport back to Newport.",
+      "distance_km": 112.654,
+      "source": "Published trail length: 70 miles (Isle of Wight Coastal Path; en.wikipedia.org/wiki/Isle_of_Wight_Coastal_Path).",
+      "sort_order": 4
+    },
+    {
+      "key": "south-downs-way",
+      "label": "The South Downs Way",
+      "description": "Winchester to Eastbourne, 100 miles along the chalk. You can see the Island from most of it.",
+      "distance_km": 160.934,
+      "source": "Published trail length: 100 miles / 160 km (South Downs Way National Trail; nationaltrail.co.uk).",
+      "sort_order": 5
+    },
+    {
+      "key": "thames-path",
+      "label": "The Thames Path",
+      "description": "The source in Gloucestershire all the way to the Thames Barrier — 185 miles of towpath.",
+      "distance_km": 298.05,
+      "source": "Published trail length: 185.2 miles / 298 km (Thames Path National Trail; nationaltrail.co.uk).",
+      "sort_order": 6
+    },
+    {
+      "key": "pennine-way",
+      "label": "The Pennine Way",
+      "description": "Edale to Kirk Yetholm, 268 miles up the spine of England. Britain's first National Trail.",
+      "distance_km": 431.304,
+      "source": "Published trail length: 268 miles / 431 km (Pennine Way National Trail; nationaltrail.co.uk).",
+      "sort_order": 7
+    },
+    {
+      "key": "south-west-coast-path",
+      "label": "The South West Coast Path",
+      "description": "Minehead to Poole the long way round — 630 miles, the longest National Trail there is.",
+      "distance_km": 1013.887,
+      "source": "Published trail length: 630 miles (South West Coast Path National Trail; southwestcoastpath.org.uk).",
+      "sort_order": 8
+    },
+    {
+      "key": "end-to-end",
+      "label": "Land's End to John o' Groats",
+      "description": "The full End to End Trail on foot: 1,215 miles from one corner of the country to the other.",
+      "distance_km": 1955.35,
+      "source": "Published route length: 1,215 miles / 1,956 km (End to End Trail, Cicerone; cicerone.co.uk).",
+      "sort_order": 9
+    }
+  ]
+}
