@@ -74,9 +74,7 @@ def log_feed(
     return feed
 
 
-def _existing_feed(
-    session: Session, pet_id: int, meal: str, when: datetime, tz
-) -> Feed | None:
+def _existing_feed(session: Session, pet_id: int, meal: str, when: datetime, tz) -> Feed | None:
     """The feed already logged for this pet/meal on the local day of `when`, if any."""
     start, end = period_bounds("today", tz, now=when)
     return session.scalars(
