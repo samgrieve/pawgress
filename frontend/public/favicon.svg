@@ -1,0 +1,22 @@
+<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="toeGradient" x1="0%" y1="100%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#C97B2E"/>
+      <stop offset="100%" stop-color="#F0AE4E"/>
+    </linearGradient>
+    <radialGradient id="padHighlight" cx="35%" cy="30%" r="75%">
+      <stop offset="0%" stop-color="#FFFBF3"/>
+      <stop offset="100%" stop-color="#F3ECDD"/>
+    </radialGradient>
+  </defs>
+
+  <rect x="0" y="0" width="32" height="32" rx="8" fill="#173A2E"/>
+
+  <g transform="translate(6,3) scale(0.08)">
+    <rect x="52" y="108" width="26" height="34" rx="13" fill="url(#toeGradient)" transform="rotate(-20 65 125)"/>
+    <rect x="82" y="84" width="26" height="46" rx="13" fill="url(#toeGradient)" transform="rotate(-7 95 107)"/>
+    <rect x="114" y="70" width="26" height="58" rx="13" fill="url(#toeGradient)" transform="rotate(7 127 99)"/>
+    <rect x="146" y="86" width="26" height="46" rx="13" fill="url(#toeGradient)" transform="rotate(20 159 109)"/>
+    <ellipse cx="115" cy="168" rx="46" ry="35" fill="url(#padHighlight)"/>
+  </g>
+</svg>

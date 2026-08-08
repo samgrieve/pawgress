@@ -34,7 +34,11 @@ export function Login() {
   return (
     <div className="solo">
       <form className="card" onSubmit={submit}>
-        <h1 style={{ marginBottom: 6 }}>🐾 Pawgress</h1>
+        <img
+          src="/brand/pawgress-lockup-horizontal.svg"
+          alt="Pawgress"
+          style={{ height: 40, marginBottom: 12 }}
+        />
         <p className="muted" style={{ marginTop: 0 }}>
           This tracker is password protected.
         </p>
