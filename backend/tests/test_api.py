@@ -65,6 +65,24 @@ def test_feed_is_classified_by_local_time_not_utc(client, household):
     assert winter.json()["meal"] == "morning"
 
 
+def test_second_feed_in_a_period_needs_confirmation(client, household):
+    sam = household["people"]["Sam"].id
+    libbie = household["people"]["Libbie"].id
+    with time_machine.travel(datetime(2026, 7, 10, 7, 0, tzinfo=UTC), tick=False):
+        first = client.post("/api/feeds", json={"person_id": sam, "source": "kiosk"})
+        assert first.status_code == 201
+
+        again = client.post("/api/feeds", json={"person_id": libbie, "source": "kiosk"})
+        assert again.status_code == 409
+        assert "Sam" in again.json()["detail"]
+
+        confirmed = client.post(
+            "/api/feeds", json={"person_id": libbie, "source": "kiosk", "confirm": True}
+        )
+        assert confirmed.status_code == 201
+        assert confirmed.json()["meal"] == "morning"
+
+
 def test_walk_start_and_end_round_trip(client, household):
     people = household["people"]
     started = client.post(

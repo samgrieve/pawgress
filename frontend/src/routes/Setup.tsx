@@ -81,7 +81,7 @@ export function Setup() {
   return (
     <div className="app__main" style={{ maxWidth: 640 }}>
       <div className="page-head">
-        <h1>🐾 Welcome to Pawgress</h1>
+        <img src="/brand/pawgress-lockup-horizontal.svg" alt="Welcome to Pawgress" style={{ height: 48 }} />
       </div>
 
       <form onSubmit={submit}>

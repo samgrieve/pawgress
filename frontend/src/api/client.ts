@@ -69,8 +69,13 @@ export const api = {
   updatePet: (id: number, body: Partial<Pet>) => patch<Pet>(`/api/pets/${id}`, body),
 
   // Logging
-  logFeed: (body: { person_id: number; pet_id?: number; occurred_at?: string; source?: string }) =>
-    post<Feed>("/api/feeds", body),
+  logFeed: (body: {
+    person_id: number;
+    pet_id?: number;
+    occurred_at?: string;
+    source?: string;
+    confirm?: boolean;
+  }) => post<Feed>("/api/feeds", body),
   feeds: (limit = 50) => request<Feed[]>(`/api/feeds?limit=${limit}`),
   updateFeed: (id: number, body: { person_id?: number; occurred_at?: string; note?: string }) =>
     patch<Feed>(`/api/feeds/${id}`, body),

@@ -10,7 +10,7 @@
 import { useState } from "react";
 
 import { useStatus } from "../api/StatusProvider";
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import type { Person } from "../api/types";
 import { PersonGrid } from "../components/PersonGrid";
 import { WalkTimer } from "../components/WalkTimer";
@@ -39,13 +39,18 @@ export function Kiosk() {
     setOthers([]);
   };
 
-  const logFeed = async (person: Person) => {
+  const logFeed = async (person: Person, confirm = false) => {
     setBusy(true);
     try {
-      const feed = await api.logFeed({ person_id: person.id, source: "kiosk" });
+      const feed = await api.logFeed({ person_id: person.id, source: "kiosk", confirm });
       toast(`${person.name} fed ${petName} — ${feed.meal} meal logged`);
       await refresh();
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        setBusy(false);
+        if (window.confirm(err.message)) await logFeed(person, true);
+        return;
+      }
       toast(err instanceof Error ? err.message : "Could not log that feed", "error");
     } finally {
       setBusy(false);
@@ -226,7 +231,8 @@ export function Kiosk() {
               {status.fed_morning.at ? formatClock(status.fed_morning.at, status.timezone) : "—"}
             </div>
             <div className="stat__label">
-              Morning {status.fed_morning.person_name ? `· ${status.fed_morning.person_name}` : ""}
+              Morning Feed{" "}
+              {status.fed_morning.person_name ? `· ${status.fed_morning.person_name}` : ""}
             </div>
           </div>
           <div className="stat">
@@ -234,7 +240,8 @@ export function Kiosk() {
               {status.fed_evening.at ? formatClock(status.fed_evening.at, status.timezone) : "—"}
             </div>
             <div className="stat__label">
-              Evening {status.fed_evening.person_name ? `· ${status.fed_evening.person_name}` : ""}
+              Evening Feed{" "}
+              {status.fed_evening.person_name ? `· ${status.fed_evening.person_name}` : ""}
             </div>
           </div>
         </div>
