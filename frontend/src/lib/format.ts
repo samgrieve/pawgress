@@ -1,5 +1,7 @@
 /** Display helpers. All times render in the household's timezone. */
 
+import type { WeightUnit } from "../api/types";
+
 export function formatDuration(minutes: number | null | undefined): string {
   if (minutes == null) return "—";
   if (minutes < 60) return `${minutes} min`;
@@ -55,6 +57,64 @@ export function elapsedSince(iso: string): string {
   const rest = seconds % 60;
   const pad = (value: number) => value.toString().padStart(2, "0");
   return hours > 0 ? `${hours}:${pad(minutes)}:${pad(rest)}` : `${minutes}:${pad(rest)}`;
+}
+
+/**
+ * Weights are stored in kilograms and converted here and only here, so the
+ * display unit can change without anything upstream knowing about it.
+ */
+export const LB_PER_KG = 2.2046226218487757;
+
+export function toDisplayWeight(kg: number, unit: WeightUnit): number {
+  return unit === "lb" ? kg * LB_PER_KG : kg;
+}
+
+export function fromDisplayWeight(value: number, unit: WeightUnit): number {
+  return unit === "lb" ? value / LB_PER_KG : value;
+}
+
+export function formatWeight(
+  kg: number | null | undefined,
+  unit: WeightUnit = "kg",
+  digits = 1,
+): string {
+  if (kg == null) return "—";
+  return `${toDisplayWeight(kg, unit).toFixed(digits)} ${unit}`;
+}
+
+/** A signed delta, so a gain reads "+0.3 kg" rather than an ambiguous "0.3 kg". */
+export function formatWeightDelta(kg: number | null | undefined, unit: WeightUnit = "kg"): string {
+  if (kg == null) return "—";
+  const converted = toDisplayWeight(kg, unit);
+  const sign = converted > 0 ? "+" : converted < 0 ? "−" : "";
+  return `${sign}${Math.abs(converted).toFixed(2)} ${unit}`;
+}
+
+/**
+ * Whole local days between an instant and now, counted by calendar date rather
+ * than by dividing elapsed milliseconds — an open note started late yesterday
+ * evening should read "1 day", not "0 days".
+ */
+export function daysSince(iso: string | null | undefined, timezone?: string): number | null {
+  if (!iso) return null;
+  const asDate = (value: Date) =>
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(value);
+  const then = Date.parse(`${asDate(new Date(iso))}T00:00:00Z`);
+  const today = Date.parse(`${asDate(new Date())}T00:00:00Z`);
+  return Math.max(0, Math.round((today - then) / 86_400_000));
+}
+
+/** "9 days", "today" — the headline on an unresolved note. */
+export function formatDaysSince(iso: string | null | undefined, timezone?: string): string {
+  const days = daysSince(iso, timezone);
+  if (days == null) return "—";
+  if (days === 0) return "today";
+  return `${days} ${days === 1 ? "day" : "days"}`;
 }
 
 export function joinNames(names: string[]): string {

@@ -22,11 +22,13 @@ import httpx
 from sqlalchemy import select
 
 from .db import get_settings, session_scope
-from .models import Milestone, Person, Pet
+from .models import POTTY_KINDS, Milestone, Person, Pet
 from .periods import ensure_aware, get_tz, meal_for
 from .services.feeds import log_feed
 from .services.milestones import seed_default_milestones
+from .services.potty import log_potty
 from .services.walks import create_manual_walk
+from .services.weights import log_weight
 
 #: Public OSRM instance with a walking profile. Overridable for self-hosters.
 DEFAULT_ROUTER = "https://routing.openstreetmap.de/routed-foot"
@@ -128,6 +130,86 @@ def import_walks(path: Path, dry_run: bool) -> int:
     return count
 
 
+def import_potty(path: Path, dry_run: bool) -> int:
+    """Columns: occurred_at, kind, consistency, was_accident, person, note.
+
+    Only `occurred_at` and `kind` are required. `confirm` is always on: a bulk
+    import of real history is not a double tap, and the guard would reject
+    every genuine pair of close-together trips.
+    """
+    count = 0
+    with session_scope() as session, path.open(encoding="utf-8") as handle:
+        settings = get_settings(session)
+        pet = _default_pet(session)
+        for row in csv.DictReader(handle):
+            when = _parse_time(row["occurred_at"])
+            kind = (row.get("kind") or "").strip().lower()
+            if kind not in POTTY_KINDS:
+                raise SystemExit(
+                    f"Row at {row['occurred_at']} has kind {kind!r}; expected one of "
+                    f"{', '.join(POTTY_KINDS)}."
+                )
+            name = (row.get("person") or "").strip()
+            person = _person_by_name(session, name) if name else None
+            raw_score = (row.get("consistency") or "").strip()
+            consistency = int(raw_score) if raw_score else None
+            accident = str(row.get("was_accident", "")).strip().lower() in {"1", "true", "yes"}
+
+            if dry_run:
+                extra = f" {consistency}/7" if consistency else ""
+                flag = " (indoors)" if accident else ""
+                print(f"  potty {when.isoformat()}  {kind:5s}{extra}{flag}")
+            else:
+                log_potty(
+                    session,
+                    settings,
+                    pet_id=pet.id,
+                    kind=kind,
+                    person_id=person.id if person else None,
+                    occurred_at=when,
+                    consistency=consistency,
+                    was_accident=accident,
+                    note=row.get("note", "") or "",
+                    source="import",
+                    confirm=True,
+                )
+            count += 1
+    return count
+
+
+def import_weights(path: Path, dry_run: bool) -> int:
+    """Columns: occurred_at, value_kg, person (optional), note (optional).
+
+    Kilograms, always — the same rule the rest of the app follows. A vet's
+    history in pounds needs converting before import rather than after.
+    """
+    count = 0
+    with session_scope() as session, path.open(encoding="utf-8") as handle:
+        pet = _default_pet(session)
+        for row in csv.DictReader(handle):
+            when = _parse_time(row["occurred_at"])
+            value = float(row["value_kg"])
+            if value <= 0:
+                raise SystemExit(f"Row at {row['occurred_at']} has a weight of {value}.")
+            name = (row.get("person") or "").strip()
+            person = _person_by_name(session, name) if name else None
+
+            if dry_run:
+                print(f"  weight {when.isoformat()}  {value:6.2f} kg")
+            else:
+                log_weight(
+                    session,
+                    pet_id=pet.id,
+                    value_kg=value,
+                    person_id=person.id if person else None,
+                    occurred_at=when,
+                    note=row.get("note", "") or "",
+                    source="import",
+                )
+            count += 1
+    return count
+
+
 # --------------------------------------------------------------------------
 # milestones-route
 # --------------------------------------------------------------------------
@@ -222,7 +304,7 @@ def main(argv: list[str] | None = None) -> int:
     seed.set_defaults(func=lambda args: print(f"Seeded {_seed()} milestones."))
 
     importer = sub.add_parser("import", help="Bulk-import history from CSV")
-    importer.add_argument("kind", choices=["feeds", "walks"])
+    importer.add_argument("kind", choices=["feeds", "walks", "potty", "weights"])
     importer.add_argument("file", type=Path)
     importer.add_argument(
         "--dry-run", action="store_true", help="Show what would be imported, change nothing"
@@ -256,8 +338,13 @@ def _seed() -> int:
 def _run_import(args) -> None:
     if not args.file.exists():
         raise SystemExit(f"No such file: {args.file}")
-    importer = import_feeds if args.kind == "feeds" else import_walks
-    count = importer(args.file, args.dry_run)
+    importers = {
+        "feeds": import_feeds,
+        "walks": import_walks,
+        "potty": import_potty,
+        "weights": import_weights,
+    }
+    count = importers[args.kind](args.file, args.dry_run)
     verb = "Would import" if args.dry_run else "Imported"
     print(f"{verb} {count} {args.kind}.")
 

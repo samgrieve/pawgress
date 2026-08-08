@@ -3,15 +3,23 @@
 import type {
   AuthState,
   Feed,
+  HealthNote,
+  HealthNoteKind,
+  HealthTag,
   Milestone,
   NotificationEntry,
   Period,
   Person,
   Pet,
+  PottyEvent,
+  PottyKind,
+  PottySummary,
   Settings,
   Stats,
   Status,
   Walk,
+  Weight,
+  WeightSeries,
 } from "./types";
 
 export class ApiError extends Error {
@@ -105,6 +113,89 @@ export const api = {
   ) => patch<Walk>(`/api/walks/${id}`, body),
   deleteWalk: (id: number) => request<void>(`/api/walks/${id}`, { method: "DELETE" }),
   confirmWalk: (token: string) => post<Walk>(`/api/walks/confirm/${token}`, {}),
+
+  // Potty
+  logPotty: (body: {
+    kind: PottyKind;
+    pet_id?: number;
+    person_id?: number | null;
+    occurred_at?: string;
+    consistency?: number | null;
+    was_accident?: boolean;
+    note?: string;
+    source?: string;
+    confirm?: boolean;
+  }) => post<PottyEvent>("/api/potty", body),
+  potty: (limit = 50) => request<PottyEvent[]>(`/api/potty?limit=${limit}`),
+  pottySummary: (days = 14) => request<PottySummary>(`/api/potty/summary?days=${days}`),
+  updatePotty: (
+    id: number,
+    body: {
+      kind?: PottyKind;
+      person_id?: number | null;
+      occurred_at?: string;
+      consistency?: number | null;
+      was_accident?: boolean;
+      note?: string;
+    },
+  ) => patch<PottyEvent>(`/api/potty/${id}`, body),
+  deletePotty: (id: number) => request<void>(`/api/potty/${id}`, { method: "DELETE" }),
+
+  // Weight and health
+  logWeight: (body: {
+    value_kg: number;
+    pet_id?: number;
+    person_id?: number | null;
+    occurred_at?: string;
+    note?: string;
+    source?: string;
+  }) => post<Weight>("/api/weights", body),
+  weights: (limit = 50) => request<Weight[]>(`/api/weights?limit=${limit}`),
+  weightSeries: (days = 365) => request<WeightSeries>(`/api/weights/series?days=${days}`),
+  updateWeight: (
+    id: number,
+    body: { value_kg?: number; person_id?: number | null; occurred_at?: string; note?: string },
+  ) => patch<Weight>(`/api/weights/${id}`, body),
+  deleteWeight: (id: number) => request<void>(`/api/weights/${id}`, { method: "DELETE" }),
+
+  healthNotes: (params: { kind?: HealthNoteKind; tag?: string; open?: boolean } = {}) => {
+    const query = new URLSearchParams();
+    if (params.kind) query.set("kind", params.kind);
+    if (params.tag) query.set("tag", params.tag);
+    if (params.open) query.set("open", "true");
+    const suffix = query.toString();
+    return request<HealthNote[]>(`/api/health/notes${suffix ? `?${suffix}` : ""}`);
+  },
+  logHealthNote: (body: {
+    kind: HealthNoteKind;
+    body: string;
+    pet_id?: number;
+    person_id?: number | null;
+    occurred_at?: string;
+    tags?: string[];
+    resolved_at?: string;
+    source?: string;
+  }) => post<HealthNote>("/api/health/notes", body),
+  updateHealthNote: (
+    id: number,
+    body: {
+      kind?: HealthNoteKind;
+      body?: string;
+      person_id?: number | null;
+      occurred_at?: string;
+      tags?: string[];
+      resolved_at?: string;
+      /** `resolved_at: null` is unsendable over PATCH, so reopening is a flag. */
+      reopen?: boolean;
+    },
+  ) => patch<HealthNote>(`/api/health/notes/${id}`, body),
+  deleteHealthNote: (id: number) =>
+    request<void>(`/api/health/notes/${id}`, { method: "DELETE" }),
+
+  healthTags: () => request<HealthTag[]>("/api/health/tags"),
+  renameHealthTag: (id: number, label: string) =>
+    patch<HealthTag>(`/api/health/tags/${id}`, { label }),
+  deleteHealthTag: (id: number) => request<void>(`/api/health/tags/${id}`, { method: "DELETE" }),
 
   // Stats and milestones
   stats: (period: Period) => request<Stats>(`/api/stats?period=${period}`),

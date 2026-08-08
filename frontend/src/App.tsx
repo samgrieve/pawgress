@@ -13,16 +13,19 @@ import { NavLink, Navigate, Outlet, Route, Routes, useLocation } from "react-rou
 import { useStatus } from "./api/StatusProvider";
 import { Admin } from "./routes/Admin";
 import { Confirm } from "./routes/Confirm";
+import { Health } from "./routes/Health";
 import { History } from "./routes/History";
 import { Kiosk } from "./routes/Kiosk";
 import { Login } from "./routes/Login";
 import { NfcFeed } from "./routes/NfcFeed";
+import { NfcPotty } from "./routes/NfcPotty";
 import { NfcWalk } from "./routes/NfcWalk";
 import { Setup } from "./routes/Setup";
 import { Stats } from "./routes/Stats";
 
 const TABS = [
   { to: "/", icon: "🐾", label: "Today" },
+  { to: "/health", icon: "🩺", label: "Health" },
   { to: "/stats", icon: "📊", label: "Stats" },
   { to: "/history", icon: "🕘", label: "History" },
   { to: "/admin", icon: "⚙️", label: "Settings" },
@@ -90,8 +93,10 @@ export function App() {
       <Route path="/setup" element={<Setup />} />
       <Route path="/nfc/feed" element={<NfcFeed />} />
       <Route path="/nfc/walk" element={<NfcWalk />} />
+      <Route path="/nfc/potty" element={<NfcPotty />} />
       <Route element={<Layout />}>
         <Route path="/" element={<Kiosk />} />
+        <Route path="/health" element={<Health />} />
         <Route path="/stats" element={<Stats />} />
         <Route path="/history" element={<History />} />
         <Route path="/admin" element={<Admin />} />

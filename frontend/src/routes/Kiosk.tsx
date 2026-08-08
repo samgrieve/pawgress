@@ -11,13 +11,17 @@ import { useState } from "react";
 
 import { useStatus } from "../api/StatusProvider";
 import { api, ApiError } from "../api/client";
-import type { Person } from "../api/types";
+import type { Person, PottyEvent, PottyKind } from "../api/types";
 import { PersonGrid } from "../components/PersonGrid";
+import { POTTY_KINDS, PottyEditor } from "../components/PottyEditor";
 import { WalkTimer } from "../components/WalkTimer";
 import { useToast } from "../components/Toast";
-import { formatClock, formatDuration, joinNames } from "../lib/format";
+import { formatClock, formatDuration, formatRelative, joinNames } from "../lib/format";
 
 type Mode = "idle" | "choose-walker" | "choose-others";
+
+const kindIcon = (kind: PottyKind | null) =>
+  POTTY_KINDS.find((option) => option.value === kind)?.icon ?? "🚽";
 
 export function Kiosk() {
   const { status, refresh } = useStatus();
@@ -26,6 +30,10 @@ export function Kiosk() {
   const [primary, setPrimary] = useState<Person | null>(null);
   const [others, setOthers] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
+  //: Applies to the next potty tap only, then clears itself. An accident is
+  //: two taps and everything else stays at one, which is the right way round.
+  const [indoors, setIndoors] = useState(false);
+  const [detailFor, setDetailFor] = useState<PottyEvent | null>(null);
 
   if (!status) return null;
 
@@ -54,6 +62,55 @@ export function Kiosk() {
       toast(err instanceof Error ? err.message : "Could not log that feed", "error");
     } finally {
       setBusy(false);
+    }
+  };
+
+  /**
+   * One tap writes the row. No sheet, no "who?", no Save — the confirmation
+   * toast is where it gets undone or filled in, so the fast path stays fast
+   * and the detail is still reachable.
+   */
+  const logPotty = async (kind: PottyKind, confirm = false) => {
+    const wasAccident = indoors;
+    setBusy(true);
+    try {
+      const event = await api.logPotty({
+        kind,
+        was_accident: wasAccident,
+        source: "kiosk",
+        confirm,
+      });
+      setIndoors(false);
+      const label = POTTY_KINDS.find((option) => option.value === kind)?.label ?? kind;
+      toast(
+        `${label} logged ${formatClock(event.occurred_at, status.timezone)}` +
+          (wasAccident ? " · indoors" : ""),
+        "success",
+        [
+          { label: "Undo", onClick: () => void undoPotty(event) },
+          { label: "Add detail", onClick: () => setDetailFor(event) },
+        ],
+      );
+      await refresh();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        setBusy(false);
+        if (window.confirm(err.message)) await logPotty(kind, true);
+        return;
+      }
+      toast(err instanceof Error ? err.message : "Could not log that", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const undoPotty = async (event: PottyEvent) => {
+    try {
+      await api.deletePotty(event.id);
+      toast("Undone");
+      await refresh();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not undo that", "error");
     }
   };
 
@@ -205,6 +262,61 @@ export function Kiosk() {
           </span>
         </div>
         <PersonGrid people={status.people} onSelect={logFeed} disabled={busy} />
+      </div>
+
+      <div className="card">
+        <div className="card__title">
+          <span>Potty</span>
+          <span>
+            {status.last_potty.at
+              ? `last ${kindIcon(status.last_potty.kind)} ${formatClock(
+                  status.last_potty.at,
+                  status.timezone,
+                )}`
+              : "nothing logged yet"}
+          </span>
+        </div>
+        <div className="btn-row">
+          {POTTY_KINDS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              className="btn btn--big btn--tile"
+              disabled={busy}
+              onClick={() => logPotty(option.value)}
+            >
+              {option.icon} {option.label}
+            </button>
+          ))}
+        </div>
+        <div className="chips" style={{ marginTop: 10 }}>
+          <button
+            type="button"
+            className="chip chip--danger"
+            aria-pressed={indoors}
+            disabled={busy}
+            onClick={() => setIndoors(!indoors)}
+          >
+            ⚠️ Indoors accident
+          </button>
+          <span className="faint" style={{ alignSelf: "center", fontSize: "0.9rem" }}>
+            {status.potty_today} today
+            {status.accidents_today > 0 && ` · ${status.accidents_today} indoors`}
+            {status.last_potty.at && ` · ${formatRelative(status.last_potty.at)}`}
+          </span>
+        </div>
+        {detailFor && (
+          <PottyEditor
+            event={detailFor}
+            people={status.people}
+            timezone={status.timezone}
+            onCancel={() => setDetailFor(null)}
+            onSaved={() => {
+              setDetailFor(null);
+              void refresh();
+            }}
+          />
+        )}
       </div>
 
       <div className="card">

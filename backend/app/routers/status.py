@@ -16,10 +16,13 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db, get_settings
 from ..periods import get_tz, local_now, period_bounds
-from ..schemas import LastFedOut, PersonOut, PetOut, StatusOut
+from ..schemas import LastFedOut, LastPottyOut, PersonOut, PetOut, StatusOut
 from ..services import feeds as feed_service
+from ..services import health as health_service
+from ..services import potty as potty_service
 from ..services import stats
 from ..services import walks as walk_service
+from ..services import weights as weight_service
 from .people import list_people
 from .pets import list_pets
 
@@ -58,7 +61,11 @@ def read_status(pet_id: int | None = None, session: Session = Depends(get_db)) -
             streak_days=0,
             daily_walk_target=settings.daily_walk_target,
             setup_complete=settings.setup_complete,
+            last_potty=LastPottyOut(),
+            weight_unit=settings.weight_unit,
         )
+
+    potty_today, accidents_today = potty_service.count_today(session, pet_id, tz)
 
     return StatusOut(
         household_name=settings.household_name,
@@ -77,4 +84,10 @@ def read_status(pet_id: int | None = None, session: Session = Depends(get_db)) -
         streak_days=stats.current_streak(session, pet_id, tz),
         daily_walk_target=settings.daily_walk_target,
         setup_complete=settings.setup_complete,
+        last_potty=potty_service.last_potty(session, pet_id),
+        potty_today=potty_today,
+        accidents_today=accidents_today,
+        latest_weight=weight_service.latest(session, pet_id),
+        weight_unit=settings.weight_unit,
+        open_health_notes=health_service.count_open(session, pet_id),
     )

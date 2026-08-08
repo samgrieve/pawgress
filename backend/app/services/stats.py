@@ -23,7 +23,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
-from ..models import Feed, Person, Walk, WalkParticipant
+from ..models import Feed, Person, PottyEvent, Walk, WalkParticipant
 from ..periods import local_date_of, period_bounds, utcnow
 from ..schemas import PersonStat, RecordOut, TotalsOut
 
@@ -58,11 +58,28 @@ def count_feeds(session: Session, pet_id: int, start: Bound, end: Bound) -> int:
     return session.scalar(_apply_window(statement, Feed.occurred_at, start, end)) or 0
 
 
+def count_potty(session: Session, pet_id: int, start: Bound, end: Bound) -> int:
+    statement = select(func.count()).select_from(PottyEvent).where(PottyEvent.pet_id == pet_id)
+    return session.scalar(_apply_window(statement, PottyEvent.occurred_at, start, end)) or 0
+
+
+def count_accidents(session: Session, pet_id: int, start: Bound, end: Bound) -> int:
+    statement = (
+        select(func.count())
+        .select_from(PottyEvent)
+        .where(PottyEvent.pet_id == pet_id)
+        .where(PottyEvent.was_accident.is_(True))
+    )
+    return session.scalar(_apply_window(statement, PottyEvent.occurred_at, start, end)) or 0
+
+
 def totals(session: Session, pet_id: int, start: Bound, end: Bound) -> TotalsOut:
     return TotalsOut(
         walks=count_walks(session, pet_id, start, end),
         walk_minutes=walk_minutes(session, pet_id, start, end),
         feeds=count_feeds(session, pet_id, start, end),
+        potty=count_potty(session, pet_id, start, end),
+        accidents=count_accidents(session, pet_id, start, end),
     )
 
 

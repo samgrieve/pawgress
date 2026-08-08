@@ -93,8 +93,17 @@ def get_settings(session: Session) -> HouseholdSettings:
 
 
 def create_all() -> None:
-    """Create tables directly. Used by tests; production goes via Alembic."""
+    """Create tables directly. Used by tests; production goes via Alembic.
+
+    The suggested health tags are seeded here as well as in the migration that
+    introduced them, so a schema built this way matches a migrated one. Both
+    read the same constant, so they cannot drift apart.
+    """
+    from .services.health import ensure_suggested_tags
+
     Base.metadata.create_all(get_engine())
+    with get_session_factory()() as session:
+        ensure_suggested_tags(session)
 
 
 def data_path(*parts: str) -> Path:

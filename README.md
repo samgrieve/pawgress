@@ -64,6 +64,42 @@ An auto-closed walk can be corrected in **History** — give it the real times,
 untick "estimate", and it becomes record-eligible again. All four numbers are
 configurable in Settings.
 
+### Potty
+Tap 💧, 💩 or both and it's logged — no name to pick, no form, no Save. The
+confirmation that appears offers **Undo** and **Add detail**, so correcting a
+mis-tap or adding a stool score is one more tap and skipping both is none.
+
+Tapping the same thing twice within 90 seconds asks whether you meant it, since
+that's almost always a tablet that didn't look like it responded. A genuine
+second trip five minutes later is never questioned.
+
+There's an **indoors accident** toggle that applies to the next tap and then
+clears itself: the ordinary case stays one tap, an accident is two, and
+accidents are counted separately so you can watch house-training actually
+working. Detail worth adding later includes a **Purina faecal score** (1–7, the
+scale a vet recognises), who noticed, and a note.
+
+### Weight and health
+**Weight** is a number and a date, drawn as a trend on the Health tab with the
+change since the last weigh-in and over the last 30 days. Weights are always
+stored in kilograms; pounds is a display setting, so switching it never
+rewrites a recorded number.
+
+**Notes and incidents** are for everything else worth writing down — a symptom,
+a vet visit, behaviour, a one-off incident. Each note is **open until you
+resolve it**, and an open note shows a running day count, because the useful
+answer to "how long has this been going on?" is "nine days" rather than "a
+while, I think".
+
+**Tags** link related notes over time. Ten common ones ship as one-tap chips;
+anything else can be typed and autocompletes from what the household has used
+before. `Left Ear`, `left ear` and `left-ear` are one tag rather than three, and
+if `limp` and `limping` both end up in the list, renaming one onto the other in
+Settings merges them.
+
+The Health tab also carries a 14-day potty strip, so a week where the numbers
+change is visible rather than something you notice in hindsight.
+
 ### Stats
 Per-person leaderboards for today, week, month and all time. Longest walk this
 week and ever, with who holds it. A consecutive-day walk streak. Distance
@@ -161,6 +197,7 @@ Point the tags straight at the app — no HA involvement needed:
 | --- | --- |
 | Food bowl | `http://pawgress.local:8080/nfc/feed` |
 | Lead hook | `http://pawgress.local:8080/nfc/walk` |
+| Back door | `http://pawgress.local:8080/nfc/potty` |
 
 The walk tag is smart: first tap starts a walk (asking who, plus anyone else
 coming), second tap ends it with no further questions.
@@ -186,6 +223,13 @@ rest:
       - name: Bruce last fed
         device_class: timestamp
         value_template: "{{ value_json.fed_evening.at or value_json.fed_morning.at }}"
+      - name: Bruce weight
+        unit_of_measurement: kg
+        value_template: "{{ value_json.latest_weight.value_kg if value_json.latest_weight }}"
+      - name: Bruce potty today
+        value_template: "{{ value_json.potty_today }}"
+      - name: Bruce accidents today
+        value_template: "{{ value_json.accidents_today }}"
     binary_sensor:
       - name: Bruce on a walk
         value_template: "{{ value_json.walk_in_progress }}"
@@ -194,8 +238,9 @@ rest:
 ### 5. React to events immediately
 
 Polling is fine for dashboards but too slow for automations. Set an **Event
-webhook URL** in Settings and Pawgress POSTs `walk.started`, `walk.ended` and
-`feed.logged` as they happen:
+webhook URL** in Settings and Pawgress POSTs `walk.started`, `walk.ended`,
+`feed.logged`, `potty.logged`, `weight.logged` and `health_note.logged` as they
+happen:
 
 ```yaml
 alias: Porch light when the dog goes out
@@ -213,13 +258,15 @@ actions:
 ```
 
 Payloads include the pet, the walkers, timestamps, duration and whether the
-walk was an estimate.
+walk was an estimate. A `potty.logged` payload carries the kind and whether it
+happened indoors, which is enough to nag the family about accidents without
+Pawgress having an opinion on how.
 
 ---
 
 ## Importing existing history
 
-Start fresh or bring your numbers with you. Two CSV shapes:
+Start fresh or bring your numbers with you. Four CSV shapes:
 
 ```csv
 # feeds.csv
@@ -233,6 +280,20 @@ occurred_at,person,note
 started_at,ended_at,people,note,is_estimated
 2026-07-08T07:00:00+01:00,2026-07-08T07:45:00+01:00,Sam;Cormac,,false
 2026-07-08T17:00:00+01:00,2026-07-08T17:20:00+01:00,Lizzie,,true
+```
+
+```csv
+# potty.csv — only occurred_at and kind are required
+occurred_at,kind,consistency,was_accident,person,note
+2026-07-08T07:05:00+01:00,poo,4,false,Sam,
+2026-07-08T21:40:00+01:00,pee,,true,,in the hall
+```
+
+```csv
+# weights.csv — kilograms, always. Convert before importing, not after.
+occurred_at,value_kg,person,note
+2026-01-05T09:00:00+00:00,10.9,,puppy weigh-in
+2026-07-08T09:00:00+01:00,12.4,Sam,at the vet
 ```
 
 ```bash
@@ -285,8 +346,6 @@ Phases are build order, not release dates.
 
 | Feature | Phase | |
 | --- | --- | --- |
-| [Potty logging](#potty-logging) | 0.2 | The other end of the dog |
-| [Weight and health log](#weight-and-health-log) | 0.2 | Weight over time, symptoms, vet notes |
 | [Medication tracking](#medication-tracking) | 0.2 | Doses due, doses given, doses missed |
 | [Photo attachments](#photo-attachments) | 0.2 | A picture against a walk or a groom |
 | [Vet appointments](#vet-appointments) | 0.3 | Scheduled, reminded, exportable to a calendar |
@@ -297,31 +356,6 @@ Phases are build order, not release dates.
 | [Digest notifications](#digest-notifications) | 0.4+ | One message a day instead of six |
 | [Per-pet goals](#per-pet-goals) | 0.4+ | A target, and a bar showing progress to it |
 | [PWA and offline queue](#pwa-and-offline-queue) | 0.4+ | Taps that survive a wifi blip |
-
-### Potty logging
-
-Cheap to build and the most useful thing you can hand a vet: "it's been like
-this for nine days" is a better answer than "a while, I think".
-
-**Data.** A `potty_events` table shaped almost exactly like `feeds` — pet,
-person, `occurred_at`, kind (`pee` / `poo` / `both`), an optional consistency
-scale, note, source.
-
-**API.** `/api/potty`, the same list/create/patch/delete as feeds.
-
-**UI.** A tile on the kiosk, rows in History, and an `/nfc/potty` tag for the
-back door.
-
-### Weight and health log
-
-**Data.** A `health_records` table — pet, `occurred_at`, kind (`weight` /
-`symptom` / `vet_note` / `temperature`), a nullable `value_kg`, note.
-
-**API.** `/api/health` CRUD, plus a series endpoint for the chart.
-
-**UI.** A weight trend on Stats, drawn as hand-rolled inline SVG. The frontend
-has three dependencies and pulling in a charting library for one sparkline
-isn't a trade worth making.
 
 ### Medication tracking
 
@@ -506,7 +540,7 @@ npm install && npm run dev
 
 ```bash
 cd backend
-pytest                                    # 76 tests
+pytest                                   # 116 tests
 ruff check app tests && ruff format app tests
 alembic revision --autogenerate -m "..."  # after changing models.py
 ```
@@ -522,20 +556,24 @@ backend/app/
   models.py             SQLAlchemy models; events are the source of truth
   services/
     walks.py            Walk lifecycle, records, auto-close
+    potty.py            One-tap logging and the double-tap guard
+    weights.py          Weigh-ins and the trend series
+    health.py           Notes, the open/resolved state, tag hygiene
     stats.py            Every aggregate, queried not cached
     milestones.py       Distance bands and crossing detection
     notify/             Pluggable notification channels
   jobs/
     walk_watchdog.py    The check-in / auto-close state machine
     reminders.py        Evening nudge and weekly summary
-frontend/src/routes/    Kiosk, NFC pages, Stats, History, Settings, Setup
+frontend/src/routes/    Kiosk, Health, NFC pages, Stats, History, Settings, Setup
 ```
 
 Two rules shape the backend:
 
 1. **Nothing is stored that can be derived.** There are no counters. Totals,
-   leaderboards, records and streaks are queries over immutable feed and walk
-   rows, so nothing can drift out of sync or reset to a default.
+   leaderboards, records, streaks, potty tallies, weight trends and the count
+   of notes carrying a tag are all queries over immutable rows, so nothing can
+   drift out of sync or reset to a default.
 2. **Local time is worked out in one place.** `periods.py` builds boundaries in
    local wall time and converts to UTC, so the 23- and 25-hour days either side
    of a daylight-saving change count correctly. Everything else stores and

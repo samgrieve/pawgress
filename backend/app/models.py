@@ -36,6 +36,16 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 FEED_SOURCES = ("kiosk", "nfc", "api", "manual", "import")
 MEALS = ("morning", "evening")
+POTTY_KINDS = ("pee", "poo", "both")
+HEALTH_NOTE_KINDS = ("symptom", "vet", "behaviour", "incident", "other")
+#: Purina Faecal Scoring System — 1 (hard pellets) to 7 (watery). The dog
+#: equivalent of the Bristol scale, and the one a vet will recognise when you
+#: hand them nine days of history.
+STOOL_SCALE_MIN = 1
+STOOL_SCALE_MAX = 7
+#: Pounds per kilogram. Weights are stored in kg and converted for display
+#: only, so `weight_unit` can be changed without rewriting a single row.
+LB_PER_KG = 2.2046226218487757
 
 
 class UTCDateTime(TypeDecorator):
@@ -100,6 +110,11 @@ class HouseholdSettings(Base):
     # Milestones
     walking_pace_kmh: Mapped[float] = mapped_column(Float, default=5.0)
 
+    # Health
+    #: Display only. Weights are always stored in kilograms — see
+    #: `Weight.value_kg` — so flipping this never rewrites history.
+    weight_unit: Mapped[str] = mapped_column(String(4), default="kg")
+
     # Notifications and integration
     notify_channel: Mapped[str] = mapped_column(String(32), default="null")
     notify_config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
@@ -163,6 +178,147 @@ class Feed(Base):
 
     pet: Mapped[Pet] = relationship(lazy="joined")
     person: Mapped[Person] = relationship(lazy="joined")
+
+
+class PottyEvent(Base):
+    """One trip outside (or, regrettably, not outside).
+
+    Shaped on `Feed` — a single instant, logged with one tap — with two
+    departures that both come from what the row is *for*:
+
+    * `person_id` is nullable. A feed records who did a chore; a potty records
+      something the dog did. Asking "who?" would double the taps and buy
+      nothing, so it stays off the leaderboard and off the required path.
+    * There is no once-a-day duplicate guard. A dog wees many times a day; the
+      only suspicious repeat is one a few seconds later, which the service
+      layer catches instead.
+    """
+
+    __tablename__ = "potty_events"
+    __table_args__ = (
+        CheckConstraint("kind IN ('pee','poo','both')", name="ck_potty_events_kind"),
+        CheckConstraint(
+            "consistency IS NULL OR (consistency BETWEEN 1 AND 7)",
+            name="ck_potty_events_consistency",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pet_id: Mapped[int] = mapped_column(ForeignKey("pets.id"), index=True)
+    #: Who logged it, when anyone bothered to say. See the class docstring.
+    person_id: Mapped[int | None] = mapped_column(ForeignKey("people.id"), default=None, index=True)
+    occurred_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    kind: Mapped[str] = mapped_column(String(8))
+    #: Purina score 1–7. Only meaningful when `kind` involves a poo, which the
+    #: schema layer enforces.
+    consistency: Mapped[int | None] = mapped_column(Integer, default=None)
+    #: Indoors. The number house-training actually turns on, and the one a
+    #: "is this getting better?" question is answered with.
+    was_accident: Mapped[bool] = mapped_column(Boolean, default=False)
+    note: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(16), default="api")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+    edited_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+
+    pet: Mapped[Pet] = relationship(lazy="joined")
+    person: Mapped[Person | None] = relationship(lazy="joined")
+
+
+class Weight(Base):
+    """A weigh-in."""
+
+    __tablename__ = "weights"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pet_id: Mapped[int] = mapped_column(ForeignKey("pets.id"), index=True)
+    person_id: Mapped[int | None] = mapped_column(ForeignKey("people.id"), default=None, index=True)
+    occurred_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    #: Always kilograms, whatever the household displays. One canonical unit is
+    #: the same trick `Feed.meal` uses: store the settled fact, derive the
+    #: presentation, and a settings change can never rewrite history.
+    value_kg: Mapped[float] = mapped_column(Float)
+    note: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(16), default="api")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+    edited_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+
+    pet: Mapped[Pet] = relationship(lazy="joined")
+    person: Mapped[Person | None] = relationship(lazy="joined")
+
+
+class HealthNote(Base):
+    """Anything worth writing down: a symptom, a vet visit, behaviour, an incident.
+
+    The feature exists for one sentence — "it's been like this for nine days" —
+    which is why `resolved_at` is here and why the note is a first-class row
+    rather than a `note` string hung off something else.
+    """
+
+    __tablename__ = "health_notes"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('symptom','vet','behaviour','incident','other')",
+            name="ck_health_notes_kind",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pet_id: Mapped[int] = mapped_column(ForeignKey("pets.id"), index=True)
+    person_id: Mapped[int | None] = mapped_column(ForeignKey("people.id"), default=None, index=True)
+    occurred_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    kind: Mapped[str] = mapped_column(String(16), index=True)
+    body: Mapped[str] = mapped_column(Text)
+    #: NULL means it is still going. How long for is a subtraction, not a
+    #: stored number.
+    resolved_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None, index=True)
+    source: Mapped[str] = mapped_column(String(16), default="api")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+    edited_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+
+    pet: Mapped[Pet] = relationship(lazy="joined")
+    person: Mapped[Person | None] = relationship(lazy="joined")
+    tags: Mapped[list[HealthTag]] = relationship(
+        secondary="health_note_tags", back_populates="notes", lazy="selectin"
+    )
+
+
+class HealthTag(Base):
+    """A tag's canonical spelling.
+
+    The vocabulary is grown from use: a row appears the first time someone
+    types the word and is pruned when the last note using it goes. What is
+    stored is only the spelling, because "which words has this household used"
+    can't be recovered from anywhere else. How *many* notes carry a tag is a
+    `GROUP BY`, never a column.
+    """
+
+    __tablename__ = "health_tags"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    #: Lowercased and hyphenated, so "Left Ear" and "left-ear" are one tag
+    #: rather than two near-duplicates nobody notices for a year.
+    slug: Mapped[str] = mapped_column(String(48), unique=True, index=True)
+    #: As first typed, for display.
+    label: Mapped[str] = mapped_column(String(48))
+    #: Seeded starter tags. Offered as chips on the note form and kept even at
+    #: zero notes, so the form is never blank on a fresh install.
+    is_suggested: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+
+    notes: Mapped[list[HealthNote]] = relationship(
+        secondary="health_note_tags", back_populates="tags"
+    )
+
+
+class HealthNoteTag(Base):
+    __tablename__ = "health_note_tags"
+
+    note_id: Mapped[int] = mapped_column(
+        ForeignKey("health_notes.id", ondelete="CASCADE"), primary_key=True
+    )
+    tag_id: Mapped[int] = mapped_column(
+        ForeignKey("health_tags.id", ondelete="CASCADE"), primary_key=True
+    )
 
 
 class Walk(Base):

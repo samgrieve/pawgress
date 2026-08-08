@@ -35,6 +35,13 @@ STATUS_CONTRACT = {
     "timezone",
     "local_time",
     "setup_complete",
+    # Added in 0.2 alongside potty and health logging.
+    "last_potty",
+    "potty_today",
+    "accidents_today",
+    "latest_weight",
+    "weight_unit",
+    "open_health_notes",
 }
 
 

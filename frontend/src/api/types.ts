@@ -63,6 +63,100 @@ export interface LastFed {
   person_name: string | null;
 }
 
+export type PottyKind = "pee" | "poo" | "both";
+
+export interface PottyEvent {
+  id: number;
+  pet_id: number;
+  pet_name: string;
+  /** Null on a one-tap kiosk log — nobody is asked who noticed. */
+  person_id: number | null;
+  person_name: string | null;
+  occurred_at: string;
+  kind: PottyKind;
+  /** Purina faecal score, 1–7. Null for a pee. */
+  consistency: number | null;
+  was_accident: boolean;
+  note: string;
+  source: string;
+  edited_at: string | null;
+}
+
+export interface LastPotty {
+  at: string | null;
+  kind: PottyKind | null;
+  person_name: string | null;
+}
+
+export interface PottyDay {
+  local_date: string;
+  pees: number;
+  poos: number;
+  accidents: number;
+}
+
+export interface PottySummary {
+  days: PottyDay[];
+  total: number;
+  accidents: number;
+  per_day: number;
+}
+
+export type WeightUnit = "kg" | "lb";
+
+export interface Weight {
+  id: number;
+  pet_id: number;
+  pet_name: string;
+  person_id: number | null;
+  person_name: string | null;
+  occurred_at: string;
+  /** Always kilograms. Convert for display with `formatWeight`. */
+  value_kg: number;
+  note: string;
+  source: string;
+  edited_at: string | null;
+}
+
+export interface WeightPoint {
+  occurred_at: string;
+  value_kg: number;
+}
+
+export interface WeightSeries {
+  points: WeightPoint[];
+  latest: WeightPoint | null;
+  change_kg: number | null;
+  change_kg_30d: number | null;
+  unit: WeightUnit;
+}
+
+export type HealthNoteKind = "symptom" | "vet" | "behaviour" | "incident" | "other";
+
+export interface HealthNote {
+  id: number;
+  pet_id: number;
+  pet_name: string;
+  person_id: number | null;
+  person_name: string | null;
+  occurred_at: string;
+  kind: HealthNoteKind;
+  body: string;
+  tags: string[];
+  /** Null means still going. */
+  resolved_at: string | null;
+  source: string;
+  edited_at: string | null;
+}
+
+export interface HealthTag {
+  id: number;
+  slug: string;
+  label: string;
+  is_suggested: boolean;
+  note_count: number;
+}
+
 export interface Status {
   household_name: string;
   timezone: string;
@@ -80,6 +174,12 @@ export interface Status {
   streak_days: number;
   daily_walk_target: number;
   setup_complete: boolean;
+  last_potty: LastPotty;
+  potty_today: number;
+  accidents_today: number;
+  latest_weight: WeightPoint | null;
+  weight_unit: WeightUnit;
+  open_health_notes: number;
 }
 
 export interface PersonStat {
@@ -104,6 +204,8 @@ export interface Totals {
   walks: number;
   walk_minutes: number;
   feeds: number;
+  potty: number;
+  accidents: number;
 }
 
 export interface Milestone {
@@ -158,6 +260,7 @@ export interface Settings {
   weekly_summary_weekday: number;
   weekly_summary_time: string;
   walking_pace_kmh: number;
+  weight_unit: WeightUnit;
   notify_channel: string;
   notify_config: Record<string, unknown>;
   event_webhook_url: string;
