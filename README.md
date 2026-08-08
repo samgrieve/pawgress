@@ -272,6 +272,225 @@ environment variables:
 
 ---
 
+## Roadmap
+
+None of the following is built yet. It's written down because a feature that
+only exists as a vague intention gets designed badly in a hurry later, and
+because the two rules in [How it's put together](#how-its-put-together) —
+nothing stored that can be derived, local time decided in one place — are much
+easier to hold to if the shape of a feature is agreed before anyone opens an
+editor.
+
+Phases are build order, not release dates.
+
+| Feature | Phase | |
+| --- | --- | --- |
+| [Potty logging](#potty-logging) | 0.2 | The other end of the dog |
+| [Weight and health log](#weight-and-health-log) | 0.2 | Weight over time, symptoms, vet notes |
+| [Medication tracking](#medication-tracking) | 0.2 | Doses due, doses given, doses missed |
+| [Photo attachments](#photo-attachments) | 0.2 | A picture against a walk or a groom |
+| [Vet appointments](#vet-appointments) | 0.3 | Scheduled, reminded, exportable to a calendar |
+| [Grooming](#grooming) | 0.3 | Logging, next-due tracking, and booking |
+| [Supply tracking](#supply-tracking) | 0.3 | Tells you the food runs out on Thursday |
+| [GPS walk routes](#gps-walk-routes) | 0.4+ | Measured distance instead of assumed pace |
+| [Achievement badges](#achievement-badges) | 0.4+ | Milestones that aren't about distance |
+| [Digest notifications](#digest-notifications) | 0.4+ | One message a day instead of six |
+| [Per-pet goals](#per-pet-goals) | 0.4+ | A target, and a bar showing progress to it |
+| [PWA and offline queue](#pwa-and-offline-queue) | 0.4+ | Taps that survive a wifi blip |
+
+### Potty logging
+
+Cheap to build and the most useful thing you can hand a vet: "it's been like
+this for nine days" is a better answer than "a while, I think".
+
+**Data.** A `potty_events` table shaped almost exactly like `feeds` — pet,
+person, `occurred_at`, kind (`pee` / `poo` / `both`), an optional consistency
+scale, note, source.
+
+**API.** `/api/potty`, the same list/create/patch/delete as feeds.
+
+**UI.** A tile on the kiosk, rows in History, and an `/nfc/potty` tag for the
+back door.
+
+### Weight and health log
+
+**Data.** A `health_records` table — pet, `occurred_at`, kind (`weight` /
+`symptom` / `vet_note` / `temperature`), a nullable `value_kg`, note.
+
+**API.** `/api/health` CRUD, plus a series endpoint for the chart.
+
+**UI.** A weight trend on Stats, drawn as hand-rolled inline SVG. The frontend
+has three dependencies and pulling in a charting library for one sparkline
+isn't a trade worth making.
+
+### Medication tracking
+
+**Data.** A `medications` table holding the schedule (pet, name, dose,
+times of day, weekday mask, active) and an immutable `medication_doses` table
+recording what actually happened — medication, person, `occurred_at`, status
+(`given` / `skipped`), note. The schedule is configuration; the doses are
+events, and only the doses count.
+
+**API.** `/api/medications` CRUD, `POST /api/medications/{id}/doses`.
+
+**Notifications.** A scheduled job dispatches `medication.due` with a confirm
+link, reusing the token pattern behind the walk check-in so it can be answered
+from the notification without logging in. It claims each run in `job_runs`
+keyed on the medication and the local date, so a container restart at teatime
+can't nag the family twice for the same tablet.
+
+### Photo attachments
+
+**Data.** An `attachments` table (parent type, parent id, filename, mime, size)
+with the files themselves under `/data/attachments/<yyyy>/<mm>/` — inside
+`/data`, so *"the only thing worth backing up is `/data`"* stays true.
+
+**API.** Multipart `POST /api/attachments`, served back through a route that
+respects the household password.
+
+**UI.** Thumbnails in History, and an optional camera capture on the walk-end
+screen.
+
+### Vet appointments
+
+**Data.** An `appointments` table — pet, kind, provider, `starts_at`,
+duration, location, cost, notes, status (`scheduled` / `attended` /
+`cancelled`).
+
+**API.** `/api/appointments` CRUD and
+`GET /api/appointments/calendar.ics`.
+
+**Notifications.** A reminder job at configurable lead times — a week before,
+then the day before.
+
+**Home Assistant.** The ICS feed is an open endpoint for the same reason
+`/api/status` is: a calendar subscription that needs a credential is a calendar
+subscription nobody sets up. Point HA's local calendar or a phone at it.
+
+### Grooming
+
+Three connected things, and worth being precise about which is which, because
+"booking" is doing a lot of work in most apps that claim it.
+
+**Logging.** A `grooming_events` table — pet, `occurred_at`, the services
+performed (bath, full groom, nail clip, de-shed, teeth, ears), who did it
+(either a `Person` for at-home or a free-text provider), cost, note, and an
+optional photo. At-home grooming is a first-class case, not an afterthought:
+nail clipping is the one that actually gets forgotten, and it happens on the
+kitchen floor.
+
+**Tracking.** A per-pet, per-service interval (`grooming_schedules`: pet,
+service, `interval_days`). What's due is *derived* at read time from the last
+matching event — there is no stored due date, so it can't drift, and correcting
+a mis-dated groom in History immediately corrects what's next. A grooming card
+on the kiosk shows next-due with days remaining; anything overdue turns up in
+the digest.
+
+**Booking.** Planning, not integration. A booked groom is an `appointments` row
+with `kind = "grooming"`, so it inherits the reminder job and the ICS feed for
+free. When a service falls due the notification carries a *Book it* link to a
+prefilled appointment form, and a `tel:` link if the provider's number is
+stored.
+
+Marking an appointment attended offers to log the matching grooming event, so
+the interval clock restarts from what happened rather than from what was
+scheduled — the dog's nails don't care what the diary said.
+
+> **Not planned:** integration with groomer or vet booking platforms. That
+> needs a different API per provider and someone's account credentials sat in
+> a SQLite file on a shelf, which is the opposite of what this app is.
+
+### Supply tracking
+
+**Data.** A `supplies` table — pet, name, kind (food, medication, litter,
+treats), unit, current quantity, quantity per use, reorder threshold — plus a
+log of restocks and corrections.
+
+**How it works.** Feeds and medication doses decrement the stock; a daily job
+projects the run-out date and notifies when it crosses the threshold.
+
+This is the one feature that has to store a number it can't derive, and it's
+worth saying why rather than quietly breaking the rule: how much food is in the
+bin is a fact about the physical world, and no amount of querying the event log
+will tell you that someone tipped half a bag into the bird feeder. So it's
+modelled honestly — a correctable stock level, with an audit trail of
+adjustments, rather than a derived value pretending to be authoritative.
+
+### GPS walk routes
+
+**Data.** A `walk_trackpoints` table — walk, `recorded_at`, lat, lon, accuracy
+— fed by `POST /api/walks/{id}/track` from the HA Companion app's device
+tracker or an iOS Shortcut.
+
+**Why.** Milestones currently convert minutes to distance at an assumed pace,
+which is fine until someone spends forty minutes standing in a field. A
+measured route is a real number.
+
+Each walk records *which* method produced its distance, and measured and
+assumed distances are never silently added together — same discipline as
+milestone provenance, for the same reason.
+
+Maps render from OpenStreetMap tiles, which means requests leaving the LAN, so
+it ships off by default.
+
+### Achievement badges
+
+Generalise `milestones` beyond distance: count-based (100 walks), streak-based
+(30 consecutive days), time-based (out before six in the morning), and
+participation (everyone in the household on the same walk).
+
+Badges are evaluated by querying events, and only the *crossing* is stored —
+exactly how distance milestones already work. Per-person as well as per-pet, so
+there's something to win that isn't just the leaderboard.
+
+### Digest notifications
+
+Grow the existing weekly summary into a configurable daily, weekly or monthly
+digest: leaderboard movement, records broken, badges earned, grooming and
+medication overdue, appointments coming up, supplies running low.
+
+The point is subtraction. Every feature above wants to send a notification, and
+twelve features each interrupting the family independently is how a household
+learns to swipe Pawgress away without reading it.
+
+### Per-pet goals
+
+**Data.** A `pet_goals` table — pet, metric (walks, walk minutes, potty),
+period (daily or weekly), target.
+
+**UI.** Progress bars on the kiosk and Stats, computed from the existing
+aggregates in `services/stats.py` over the same period boundaries everything
+else uses.
+
+**Home Assistant.** Exposed on `/api/status`, so a gauge card takes about a
+minute to add.
+
+### PWA and offline queue
+
+A web app manifest and a service worker that caches the shell and queues failed
+writes in IndexedDB for replay.
+
+The motivation is the wall tablet. It sits at the far end of the kitchen on the
+edge of the wifi, and a tap that silently evaporates because the AP blipped is
+worse than having no tracker at all — you think the dog's been fed. Queue the
+write, show it as pending, replay it when the network returns.
+
+This needs idempotency keys on the write endpoints first, or a replayed queue
+will cheerfully log the same walk twice.
+
+### Not planned
+
+- **Third-party booking integrations.** Per-provider APIs and stored
+  credentials, as above.
+- **Cloud sync or a hosted version.** The whole point is that it runs on your
+  own hardware and your dog's dinner isn't somebody else's uptime problem.
+- **Multi-tenant accounts.** One household per instance. Two households is two
+  containers, which is cheaper than the permissions model.
+- **Social and sharing features.** The leaderboard is for four people who
+  already live together and can needle each other in person.
+
+---
+
 ## Development
 
 ```bash
