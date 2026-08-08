@@ -46,6 +46,7 @@ def create_feed(
         occurred_at=payload.occurred_at,
         note=payload.note,
         source=payload.source,
+        confirm=payload.confirm,
     )
     result = feed_service.serialize(feed)
     events.publish("feed.logged", {"feed_id": feed.id})

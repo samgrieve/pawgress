@@ -8,7 +8,7 @@
 import { useState } from "react";
 
 import { useStatus } from "../api/StatusProvider";
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import type { Person } from "../api/types";
 import { PersonGrid } from "../components/PersonGrid";
 import { formatClock } from "../lib/format";
@@ -22,14 +22,19 @@ export function NfcFeed() {
   if (!status) return null;
   const petName = status.pets[0]?.name ?? "your pet";
 
-  const logFeed = async (person: Person) => {
+  const logFeed = async (person: Person, confirm = false) => {
     setBusy(true);
     setError(null);
     try {
-      const feed = await api.logFeed({ person_id: person.id, source: "nfc" });
+      const feed = await api.logFeed({ person_id: person.id, source: "nfc", confirm });
       setDone({ person: person.name, meal: feed.meal, at: feed.occurred_at });
       void refresh();
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        setBusy(false);
+        if (window.confirm(err.message)) await logFeed(person, true);
+        return;
+      }
       setError(err instanceof Error ? err.message : "Could not log that feed");
     } finally {
       setBusy(false);

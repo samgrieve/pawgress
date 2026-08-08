@@ -198,6 +198,8 @@ class FeedIn(BaseModel):
     occurred_at: datetime | None = None
     note: str = ""
     source: Source = "api"
+    #: Set once the caller has re-prompted the user and they still want to log it.
+    confirm: bool = False
 
 
 class FeedUpdate(BaseModel):
