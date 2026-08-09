@@ -59,6 +59,7 @@ def reschedule() -> None:
 def _register_jobs(scheduler: BackgroundScheduler, settings, tz) -> None:
     """Attach the job set. Populated as features land."""
     from ..periods import parse_hhmm
+    from .medication_reminders import check_medication_doses
     from .reminders import send_evening_reminder, send_weekly_summary
     from .walk_watchdog import run_walk_watchdog
 
@@ -68,6 +69,18 @@ def _register_jobs(scheduler: BackgroundScheduler, settings, tz) -> None:
         trigger="interval",
         minutes=1,
         id="walk_watchdog",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+
+    # Medications can have several schedule times a day, so this runs on an
+    # interval rather than a once-daily cron like the reminders below.
+    scheduler.add_job(
+        check_medication_doses,
+        trigger="interval",
+        minutes=30,
+        id="medication_reminders",
         max_instances=1,
         coalesce=True,
         replace_existing=True,

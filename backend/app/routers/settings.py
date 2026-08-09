@@ -11,7 +11,14 @@ from sqlalchemy.orm import Session
 from .. import events
 from ..db import get_db, get_settings
 from ..models import HouseholdSettings, Person, Pet
-from ..schemas import SettingsOut, SettingsUpdate, SetupIn, mask_secrets, unmask_secrets
+from ..schemas import (
+    SECRET_MASK,
+    SettingsOut,
+    SettingsUpdate,
+    SetupIn,
+    mask_secrets,
+    unmask_secrets,
+)
 
 router = APIRouter(prefix="/api", tags=["settings"])
 
@@ -41,6 +48,8 @@ def refresh_schedule() -> None:
 def to_settings_out(settings: HouseholdSettings) -> SettingsOut:
     payload = SettingsOut.model_validate(settings)
     payload.notify_config = mask_secrets(settings.notify_config or {})
+    if payload.immich_api_key:
+        payload.immich_api_key = SECRET_MASK
     payload.password_set = bool(settings.app_password_hash)
     return payload
 
@@ -59,6 +68,13 @@ def update_settings(payload: SettingsUpdate, session: Session = Depends(get_db))
         changes["notify_config"] = unmask_secrets(
             changes["notify_config"], settings.notify_config or {}
         )
+    if changes.get("immich_api_key") == SECRET_MASK:
+        changes.pop("immich_api_key")
+    # Changing the album name means the cached ID no longer matches it, so the
+    # next sync must resolve (and possibly create) a different album.
+    new_album_name = changes.get("immich_album_name")
+    if new_album_name is not None and new_album_name != settings.immich_album_name:
+        settings.immich_album_id = ""
 
     for field, value in changes.items():
         setattr(settings, field, value)

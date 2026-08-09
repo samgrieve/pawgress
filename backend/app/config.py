@@ -36,6 +36,10 @@ class AppConfig(BaseSettings):
             return self.database_url
         return f"sqlite+pysqlite:///{self.data_dir / 'pawgress.db'}"
 
+    @property
+    def uploads_dir(self) -> Path:
+        return self.data_dir / "uploads"
+
 
 @lru_cache
 def get_config() -> AppConfig:

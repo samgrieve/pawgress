@@ -166,6 +166,18 @@ def evening_reminder(
     )
 
 
+def medication_due(
+    pet: str, medication: str, dosage: str, time_label: str, url: str | None = None
+) -> Notification:
+    dose = f" ({dosage})" if dosage else ""
+    return Notification(
+        kind="reminder.medication",
+        title=f"💊 {pet}'s {time_label} dose",
+        body=f"Time for {pet}'s {medication}{dose}. Log it in the app once it's given.",
+        url=url,
+    )
+
+
 def weekly_summary(
     pet: str,
     walks: int,

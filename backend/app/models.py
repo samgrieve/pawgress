@@ -26,6 +26,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -38,6 +39,8 @@ FEED_SOURCES = ("kiosk", "nfc", "api", "manual", "import")
 MEALS = ("morning", "evening")
 POTTY_KINDS = ("pee", "poo", "both")
 HEALTH_NOTE_KINDS = ("symptom", "vet", "behaviour", "incident", "other")
+MEDICATION_DOSE_STATUSES = ("given", "skipped", "missed")
+PHOTO_ATTACHABLE_TYPES = ("medication", "medication_dose")
 #: Purina Faecal Scoring System — 1 (hard pellets) to 7 (watery). The dog
 #: equivalent of the Bristol scale, and the one a vet will recognise when you
 #: hand them nine days of history.
@@ -120,6 +123,15 @@ class HouseholdSettings(Base):
     notify_config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     event_webhook_url: Mapped[str] = mapped_column(String(500), default="")
     public_base_url: Mapped[str] = mapped_column(String(500), default="")
+
+    # Immich (photo attachment sync)
+    immich_base_url: Mapped[str] = mapped_column(String(500), default="")
+    immich_api_key: Mapped[str] = mapped_column(String(255), default="")
+    #: Resolved/cached album UUID. Looked up (or created) by `immich_album_name`
+    #: the first time a photo syncs, then reused — a plain string like
+    #: `event_webhook_url`, not a foreign key, since the album lives in Immich.
+    immich_album_id: Mapped[str] = mapped_column(String(64), default="")
+    immich_album_name: Mapped[str] = mapped_column(String(120), default="Pawgress")
 
     # Access
     app_password_hash: Mapped[str | None] = mapped_column(String(255), default=None)
@@ -319,6 +331,106 @@ class HealthNoteTag(Base):
     tag_id: Mapped[int] = mapped_column(
         ForeignKey("health_tags.id", ondelete="CASCADE"), primary_key=True
     )
+
+
+class Medication(Base):
+    """A recurring medication rule: what, how much, and when.
+
+    Separate from `MedicationDose` for the same reason a recipe is separate
+    from a meal log: "what does Buddy take" and "did we give the 8am dose
+    today" are different questions with different lifecycles.
+    """
+
+    __tablename__ = "medications"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pet_id: Mapped[int] = mapped_column(ForeignKey("pets.id"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    dosage: Mapped[str] = mapped_column(String(80), default="")
+    instructions: Mapped[str] = mapped_column(Text, default="")
+    #: Local "HH:MM" times a reminder should fire. Empty = as-needed, no
+    #: reminder.
+    schedule_times: Mapped[dict[str, Any]] = mapped_column(JSON, default=list)
+    start_date: Mapped[date] = mapped_column(Date)
+    #: NULL means ongoing — the same "still open" trick `HealthNote.resolved_at`
+    #: uses.
+    end_date: Mapped[date | None] = mapped_column(Date, default=None)
+    prescribing_vet: Mapped[str] = mapped_column(String(120), default="")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+    edited_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+
+    pet: Mapped[Pet] = relationship(lazy="joined")
+
+
+class MedicationDose(Base):
+    """One administration event — given, skipped, or missed."""
+
+    __tablename__ = "medication_doses"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('given','skipped','missed')", name="ck_medication_doses_status"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    medication_id: Mapped[int] = mapped_column(
+        ForeignKey("medications.id", ondelete="CASCADE"), index=True
+    )
+    #: Denormalized like `Feed.pet_id` — queryable without a join to
+    #: `medications`.
+    pet_id: Mapped[int] = mapped_column(ForeignKey("pets.id"), index=True)
+    person_id: Mapped[int | None] = mapped_column(ForeignKey("people.id"), default=None, index=True)
+    occurred_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    status: Mapped[str] = mapped_column(String(8), default="given")
+    note: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(16), default="api")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+    edited_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+
+    medication: Mapped[Medication] = relationship(lazy="joined")
+    pet: Mapped[Pet] = relationship(lazy="joined")
+    person: Mapped[Person | None] = relationship(lazy="joined")
+
+
+class Photo(Base):
+    """A photo attached to a medication or a dose.
+
+    `attachable_type`/`attachable_id` is a plain polymorphic pair rather than a
+    foreign key — a `Photo` can point at any tracked thing, so there is no
+    single table to reference. The service layer that deletes a `Medication`
+    or `MedicationDose` is responsible for deleting its photos too.
+
+    Local disk is the photo's source of truth (`filename`, under the configured
+    uploads directory); the `immich_*` columns are best-effort sync state, set
+    once a background push to the household's Immich album succeeds.
+    """
+
+    __tablename__ = "photos"
+    __table_args__ = (
+        CheckConstraint(
+            "attachable_type IN ('medication','medication_dose')", name="ck_photos_attachable_type"
+        ),
+        Index("ix_photos_attachable", "attachable_type", "attachable_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pet_id: Mapped[int] = mapped_column(ForeignKey("pets.id"), index=True)
+    attachable_type: Mapped[str] = mapped_column(String(24), index=True)
+    attachable_id: Mapped[int] = mapped_column(Integer, index=True)
+    #: Generated (uuid4 hex + extension), never the client's original filename.
+    filename: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(80))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    person_id: Mapped[int | None] = mapped_column(ForeignKey("people.id"), default=None)
+    immich_asset_id: Mapped[str | None] = mapped_column(String(64), default=None)
+    immich_synced_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
+    immich_sync_error: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(16), default="api")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+
+    pet: Mapped[Pet] = relationship(lazy="joined")
+    person: Mapped[Person | None] = relationship(lazy="joined")
 
 
 class Walk(Base):
