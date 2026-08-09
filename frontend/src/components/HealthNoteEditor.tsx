@@ -10,6 +10,7 @@ import { useState } from "react";
 
 import { api } from "../api/client";
 import type { HealthNote, HealthNoteKind, HealthTag, Person } from "../api/types";
+import { Modal } from "./Modal";
 import { PersonGrid } from "./PersonGrid";
 import { TagInput } from "./TagInput";
 import { useToast } from "./Toast";
@@ -105,7 +106,7 @@ export function HealthNoteEditor({
   };
 
   return (
-    <div className="card" style={{ marginTop: 8 }}>
+    <Modal title={note ? "Edit note" : "Add note"} onClose={onCancel}>
       <div className="field">
         <span className="field__label">What kind</span>
         <div className="chips">
@@ -185,6 +186,6 @@ export function HealthNoteEditor({
           </button>
         )}
       </div>
-    </div>
+    </Modal>
   );
 }

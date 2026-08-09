@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 
 import { api } from "../api/client";
 import type { Medication, Photo } from "../api/types";
+import { Modal } from "./Modal";
 import { PhotoUploader } from "./PhotoUploader";
 import { useToast } from "./Toast";
 
@@ -103,7 +104,7 @@ export function MedicationEditor({
   };
 
   return (
-    <div className="card" style={{ marginTop: 8 }}>
+    <Modal title={medication ? "Edit medication" : "Add medication"} onClose={onCancel}>
       <div className="field">
         <label className="field__label" htmlFor="med-name">
           Name
@@ -234,6 +235,6 @@ export function MedicationEditor({
           </button>
         )}
       </div>
-    </div>
+    </Modal>
   );
 }

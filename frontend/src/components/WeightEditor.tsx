@@ -10,6 +10,7 @@ import { useState } from "react";
 
 import { api } from "../api/client";
 import type { Person, Weight, WeightUnit } from "../api/types";
+import { Modal } from "./Modal";
 import { PersonGrid } from "./PersonGrid";
 import { useToast } from "./Toast";
 import {
@@ -85,7 +86,7 @@ export function WeightEditor({
   };
 
   return (
-    <div className="card" style={{ marginTop: 8 }}>
+    <Modal title={weight ? "Edit weight" : "Log weight"} onClose={onCancel}>
       <div className="grid-2">
         <div className="field">
           <label className="field__label" htmlFor="weight-value">
@@ -152,6 +153,6 @@ export function WeightEditor({
           </button>
         )}
       </div>
-    </div>
+    </Modal>
   );
 }
