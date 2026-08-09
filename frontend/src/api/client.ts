@@ -6,11 +6,16 @@ import type {
   HealthNote,
   HealthNoteKind,
   HealthTag,
+  Medication,
+  MedicationDose,
+  MedicationDoseStatus,
   Milestone,
   NotificationEntry,
   Period,
   Person,
   Pet,
+  Photo,
+  PhotoAttachableType,
   PottyEvent,
   PottyKind,
   PottySummary,
@@ -61,6 +66,24 @@ const post = <T>(path: string, body?: unknown) =>
   request<T>(path, { method: "POST", body: JSON.stringify(body ?? {}) });
 const patch = <T>(path: string, body: unknown) =>
   request<T>(path, { method: "PATCH", body: JSON.stringify(body) });
+
+// Multipart uploads skip the JSON `Content-Type` header entirely — the
+// browser sets it (with the right boundary) when the body is a `FormData`.
+async function upload<T>(path: string, form: FormData): Promise<T> {
+  const response = await fetch(path, { method: "POST", credentials: "same-origin", body: form });
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`;
+    try {
+      const body = await response.json();
+      if (typeof body.detail === "string") message = body.detail;
+      else if (Array.isArray(body.detail) && body.detail[0]?.msg) message = body.detail[0].msg;
+    } catch {
+      /* non-JSON error body */
+    }
+    throw new ApiError(message, response.status);
+  }
+  return (await response.json()) as T;
+}
 
 export const api = {
   status: (petId?: number) =>
@@ -196,6 +219,80 @@ export const api = {
   renameHealthTag: (id: number, label: string) =>
     patch<HealthTag>(`/api/health/tags/${id}`, { label }),
   deleteHealthTag: (id: number) => request<void>(`/api/health/tags/${id}`, { method: "DELETE" }),
+
+  // Medications
+  medications: (includeInactive = false) =>
+    request<Medication[]>(`/api/medications?include_inactive=${includeInactive}`),
+  createMedication: (body: {
+    name: string;
+    pet_id?: number;
+    dosage?: string;
+    instructions?: string;
+    schedule_times?: string[];
+    start_date?: string;
+    end_date?: string;
+    prescribing_vet?: string;
+  }) => post<Medication>("/api/medications", body),
+  updateMedication: (
+    id: number,
+    body: {
+      name?: string;
+      dosage?: string;
+      instructions?: string;
+      schedule_times?: string[];
+      start_date?: string;
+      end_date?: string;
+      /** `end_date: null` is unsendable over PATCH, so reopening is a flag. */
+      reopen?: boolean;
+      prescribing_vet?: string;
+      is_active?: boolean;
+    },
+  ) => patch<Medication>(`/api/medications/${id}`, body),
+  deleteMedication: (id: number) => request<void>(`/api/medications/${id}`, { method: "DELETE" }),
+
+  medicationDoses: (medicationId: number, limit = 50) =>
+    request<MedicationDose[]>(`/api/medications/${medicationId}/doses?limit=${limit}`),
+  logMedicationDose: (
+    medicationId: number,
+    body: {
+      person_id?: number | null;
+      occurred_at?: string;
+      status?: MedicationDoseStatus;
+      note?: string;
+      source?: string;
+    },
+  ) => post<MedicationDose>(`/api/medications/${medicationId}/doses`, body),
+  updateMedicationDose: (
+    id: number,
+    body: {
+      person_id?: number | null;
+      occurred_at?: string;
+      status?: MedicationDoseStatus;
+      note?: string;
+    },
+  ) => patch<MedicationDose>(`/api/medications/doses/${id}`, body),
+  deleteMedicationDose: (id: number) =>
+    request<void>(`/api/medications/doses/${id}`, { method: "DELETE" }),
+
+  // Photos
+  photos: (attachableType: PhotoAttachableType, attachableId: number) =>
+    request<Photo[]>(
+      `/api/photos?attachable_type=${attachableType}&attachable_id=${attachableId}`,
+    ),
+  uploadPhoto: (
+    attachableType: PhotoAttachableType,
+    attachableId: number,
+    file: File,
+    petId?: number,
+  ) => {
+    const form = new FormData();
+    form.set("attachable_type", attachableType);
+    form.set("attachable_id", String(attachableId));
+    if (petId != null) form.set("pet_id", String(petId));
+    form.set("file", file);
+    return upload<Photo>("/api/photos", form);
+  },
+  deletePhoto: (id: number) => request<void>(`/api/photos/${id}`, { method: "DELETE" }),
 
   // Stats and milestones
   stats: (period: Period) => request<Stats>(`/api/stats?period=${period}`),

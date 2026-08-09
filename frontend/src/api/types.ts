@@ -157,6 +157,56 @@ export interface HealthTag {
   note_count: number;
 }
 
+export type MedicationDoseStatus = "given" | "skipped" | "missed";
+export type PhotoAttachableType = "medication" | "medication_dose";
+
+export interface Medication {
+  id: number;
+  pet_id: number;
+  pet_name: string;
+  name: string;
+  dosage: string;
+  instructions: string;
+  /** Local "HH:MM" times. Empty = as-needed, no reminder. */
+  schedule_times: string[];
+  start_date: string;
+  /** Null means ongoing. */
+  end_date: string | null;
+  prescribing_vet: string;
+  is_active: boolean;
+  edited_at: string | null;
+}
+
+export interface MedicationDose {
+  id: number;
+  medication_id: number;
+  medication_name: string;
+  pet_id: number;
+  person_id: number | null;
+  person_name: string | null;
+  occurred_at: string;
+  status: MedicationDoseStatus;
+  note: string;
+  source: string;
+  edited_at: string | null;
+}
+
+export interface Photo {
+  id: number;
+  pet_id: number;
+  attachable_type: PhotoAttachableType;
+  attachable_id: number;
+  url: string;
+  content_type: string;
+  size_bytes: number;
+  person_id: number | null;
+  person_name: string | null;
+  /** True once the background push to Immich has succeeded. */
+  immich_synced: boolean;
+  source: string;
+  created_at: string;
+}
+
 export interface Status {
   household_name: string;
   timezone: string;
@@ -266,6 +316,10 @@ export interface Settings {
   event_webhook_url: string;
   public_base_url: string;
   iframe_ancestors: string;
+  immich_base_url: string;
+  immich_api_key: string;
+  immich_album_id: string;
+  immich_album_name: string;
   setup_complete: boolean;
   password_set: boolean;
 }

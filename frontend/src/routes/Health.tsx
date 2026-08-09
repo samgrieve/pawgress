@@ -23,6 +23,7 @@ import type {
 } from "../api/types";
 import { DayBars } from "../components/DayBars";
 import { HealthNoteEditor, NOTE_KINDS } from "../components/HealthNoteEditor";
+import { MedicationsSection } from "../components/MedicationsSection";
 import { Sparkline } from "../components/Sparkline";
 import { useToast } from "../components/Toast";
 import { WeightEditor } from "../components/WeightEditor";
@@ -169,6 +170,9 @@ export function Health() {
           />
         )}
       </div>
+
+      {/* ------------------------------------------------------- medications */}
+      <MedicationsSection timezone={timezone} />
 
       {/* -------------------------------------------------------- still going */}
       {open.length > 0 && (

@@ -266,6 +266,8 @@ export function Admin() {
         />
       </div>
 
+      <ImmichSection settings={settings} onSave={save} busy={busy} />
+
       <MilestonesSection
         milestones={milestones}
         pace={settings.walking_pace_kmh}
@@ -617,6 +619,55 @@ function NotificationsSection({
       >
         Send a test notification
       </button>
+    </div>
+  );
+}
+
+/**
+ * Immich.
+ *
+ * Uploaded photos always save locally first; this only controls whether they
+ * also get mirrored into a shared Immich album in the background. Leaving it
+ * blank is a fully supported no-op, not a degraded mode.
+ */
+function ImmichSection({
+  settings,
+  onSave,
+  busy,
+}: {
+  settings: Settings;
+  onSave: (changes: Partial<Settings>) => Promise<void>;
+  busy: boolean;
+}) {
+  return (
+    <div className="card">
+      <div className="card__title">
+        <span>Immich photo sync</span>
+      </div>
+      <p className="field__hint" style={{ marginTop: 0 }}>
+        Photos attached to medications are always saved locally first. Fill this in and they're
+        also pushed into a shared album in your Immich library.
+      </p>
+      <TextField
+        label="Immich server URL"
+        hint="e.g. http://immich.local:2283"
+        value={settings.immich_base_url}
+        onSave={(value) => onSave({ immich_base_url: value })}
+      />
+      <TextField
+        label="API key"
+        hint="From Immich account settings. Sent back masked once saved."
+        type="password"
+        value={settings.immich_api_key}
+        onSave={(value) => onSave({ immich_api_key: value })}
+      />
+      <TextField
+        label="Album name"
+        hint="Created automatically the first time a photo syncs, if it doesn't already exist."
+        value={settings.immich_album_name}
+        onSave={(value) => onSave({ immich_album_name: value })}
+      />
+      {busy && <p className="muted">Saving…</p>}
     </div>
   );
 }

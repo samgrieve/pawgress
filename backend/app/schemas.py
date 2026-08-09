@@ -23,6 +23,8 @@ Source = Literal["kiosk", "nfc", "api", "manual", "import"]
 PottyKind = Literal["pee", "poo", "both"]
 HealthNoteKind = Literal["symptom", "vet", "behaviour", "incident", "other"]
 WeightUnit = Literal["kg", "lb"]
+MedicationDoseStatus = Literal["given", "skipped", "missed"]
+PhotoAttachableType = Literal["medication", "medication_dose"]
 
 
 class ORMModel(BaseModel):
@@ -110,6 +112,10 @@ class SettingsOut(ORMModel):
     event_webhook_url: str
     public_base_url: str
     iframe_ancestors: str
+    immich_base_url: str
+    immich_api_key: str
+    immich_album_id: str
+    immich_album_name: str
     setup_complete: bool
     #: Derived, never the hash itself.
     password_set: bool = False
@@ -136,6 +142,9 @@ class SettingsUpdate(BaseModel):
     event_webhook_url: str | None = None
     public_base_url: str | None = None
     iframe_ancestors: str | None = None
+    immich_base_url: str | None = None
+    immich_api_key: str | None = None
+    immich_album_name: str | None = None
 
     @field_validator("timezone")
     @classmethod
@@ -469,6 +478,113 @@ class HealthTagOut(BaseModel):
 class HealthTagUpdate(BaseModel):
     #: Renaming onto an existing tag merges the two.
     label: Annotated[str, Field(min_length=1, max_length=48)]
+
+
+# --------------------------------------------------------------------------
+# Medications and photos
+# --------------------------------------------------------------------------
+
+
+class MedicationIn(BaseModel):
+    name: Annotated[str, Field(min_length=1, max_length=120)]
+    pet_id: int | None = None
+    dosage: str = ""
+    instructions: str = ""
+    #: Local "HH:MM" times. Empty = as-needed, no reminder.
+    schedule_times: list[str] = Field(default_factory=list)
+    start_date: date | None = None
+    end_date: date | None = None
+    prescribing_vet: str = ""
+
+    @field_validator("schedule_times")
+    @classmethod
+    def _valid_times(cls, value: list[str]) -> list[str]:
+        from .periods import parse_hhmm
+
+        return [f"{parse_hhmm(t).hour:02d}:{parse_hhmm(t).minute:02d}" for t in value]
+
+
+class MedicationUpdate(BaseModel):
+    name: Annotated[str, Field(min_length=1, max_length=120)] | None = None
+    dosage: str | None = None
+    instructions: str | None = None
+    schedule_times: list[str] | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+    #: `end_date: null` is indistinguishable from "not supplied" in a PATCH, so
+    #: reopening (making it ongoing again) is an explicit flag.
+    reopen: bool = False
+    prescribing_vet: str | None = None
+    is_active: bool | None = None
+
+    @field_validator("schedule_times")
+    @classmethod
+    def _valid_times(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        from .periods import parse_hhmm
+
+        return [f"{parse_hhmm(t).hour:02d}:{parse_hhmm(t).minute:02d}" for t in value]
+
+
+class MedicationOut(ORMModel):
+    id: int
+    pet_id: int
+    pet_name: str
+    name: str
+    dosage: str
+    instructions: str
+    schedule_times: list[str]
+    start_date: date
+    end_date: date | None
+    prescribing_vet: str
+    is_active: bool
+    edited_at: datetime | None
+
+
+class MedicationDoseIn(BaseModel):
+    person_id: int | None = None
+    occurred_at: datetime | None = None
+    status: MedicationDoseStatus = "given"
+    note: str = ""
+    source: Source = "api"
+
+
+class MedicationDoseUpdate(BaseModel):
+    person_id: int | None = None
+    occurred_at: datetime | None = None
+    status: MedicationDoseStatus | None = None
+    note: str | None = None
+
+
+class MedicationDoseOut(ORMModel):
+    id: int
+    medication_id: int
+    medication_name: str
+    pet_id: int
+    person_id: int | None
+    person_name: str | None
+    occurred_at: datetime
+    status: MedicationDoseStatus
+    note: str
+    source: str
+    edited_at: datetime | None
+
+
+class PhotoOut(ORMModel):
+    id: int
+    pet_id: int
+    attachable_type: PhotoAttachableType
+    attachable_id: int
+    url: str
+    content_type: str
+    size_bytes: int
+    person_id: int | None
+    person_name: str | None
+    #: True once the background push to Immich has succeeded.
+    immich_synced: bool
+    source: str
+    created_at: datetime
 
 
 # --------------------------------------------------------------------------

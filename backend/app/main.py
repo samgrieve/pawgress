@@ -26,10 +26,12 @@ from .routers import (
     confirm,
     feeds,
     health,
+    medications,
     milestones,
     notifications,
     people,
     pets,
+    photos,
     potty,
     stats,
     status,
@@ -152,6 +154,8 @@ app.include_router(walks.router, dependencies=gated)
 app.include_router(potty.router, dependencies=gated)
 app.include_router(weights.router, dependencies=gated)
 app.include_router(health.router, dependencies=gated)
+app.include_router(medications.router, dependencies=gated)
+app.include_router(photos.router, dependencies=gated)
 app.include_router(stats.router, dependencies=gated)
 app.include_router(milestones.router, dependencies=gated)
 app.include_router(notifications.router, dependencies=gated)
