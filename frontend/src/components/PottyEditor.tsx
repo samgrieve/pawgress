@@ -3,13 +3,13 @@
  *
  * Lives here rather than inside a route because three surfaces open it: the
  * kiosk ("Add detail" on the toast), History, and a correction after the fact.
- * Same inline-card shape as the feed and walk editors — no modal.
  */
 
 import { useState } from "react";
 
 import { api } from "../api/client";
 import type { Person, PottyEvent, PottyKind } from "../api/types";
+import { Modal } from "./Modal";
 import { PersonGrid } from "./PersonGrid";
 import { useToast } from "./Toast";
 import { fromLocalInputValue, toLocalInputValue } from "../lib/format";
@@ -99,7 +99,7 @@ export function PottyEditor({
   };
 
   return (
-    <div className="card" style={{ marginTop: 8 }}>
+    <Modal title={event ? "Edit potty" : "Add potty"} onClose={onCancel}>
       <div className="field">
         <span className="field__label">What was it</span>
         <div className="chips">
@@ -205,6 +205,6 @@ export function PottyEditor({
           </button>
         )}
       </div>
-    </div>
+    </Modal>
   );
 }

@@ -13,6 +13,7 @@ import { useStatus } from "../api/StatusProvider";
 import { api } from "../api/client";
 import type { Feed, HealthNote, HealthTag, Person, PottyEvent, Walk, Weight } from "../api/types";
 import { HealthNoteEditor, NOTE_KINDS } from "../components/HealthNoteEditor";
+import { Modal } from "../components/Modal";
 import { PersonGrid } from "../components/PersonGrid";
 import { POTTY_KINDS, PottyEditor, STOOL_SCALE } from "../components/PottyEditor";
 import { useToast } from "../components/Toast";
@@ -515,7 +516,7 @@ function FeedEditor({
   };
 
   return (
-    <div className="card" style={{ marginTop: 8 }}>
+    <Modal title={feed ? "Edit feed" : "Add feed"} onClose={onCancel}>
       <div className="field">
         <span className="field__label">Who fed them</span>
         <PersonGrid
@@ -552,7 +553,7 @@ function FeedEditor({
           </button>
         )}
       </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -636,7 +637,7 @@ function WalkEditor({
   };
 
   return (
-    <div className="card" style={{ marginTop: 8 }}>
+    <Modal title={walk ? "Edit walk" : "Add walk"} onClose={onCancel}>
       <div className="field">
         <span className="field__label">Who walked (tap all of them)</span>
         <PersonGrid people={people} selected={walkerIds} onSelect={toggleWalker} />
@@ -699,6 +700,6 @@ function WalkEditor({
           </button>
         )}
       </div>
-    </div>
+    </Modal>
   );
 }
