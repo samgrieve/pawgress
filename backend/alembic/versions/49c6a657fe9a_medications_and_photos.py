@@ -78,9 +78,7 @@ def upgrade() -> None:
         batch_op.create_index(
             batch_op.f("ix_medication_doses_person_id"), ["person_id"], unique=False
         )
-        batch_op.create_index(
-            batch_op.f("ix_medication_doses_pet_id"), ["pet_id"], unique=False
-        )
+        batch_op.create_index(batch_op.f("ix_medication_doses_pet_id"), ["pet_id"], unique=False)
 
     op.create_table(
         "photos",
@@ -129,7 +127,10 @@ def upgrade() -> None:
         )
         batch_op.add_column(
             sa.Column(
-                "immich_album_name", sa.String(length=120), nullable=False, server_default="Pawgress"
+                "immich_album_name",
+                sa.String(length=120),
+                nullable=False,
+                server_default="Pawgress",
             )
         )
 

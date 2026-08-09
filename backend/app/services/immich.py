@@ -80,9 +80,7 @@ def _upload_asset(base_url: str, api_key: str, photo: Photo) -> str:
     return body["id"]
 
 
-def _resolve_album(
-    session, settings: HouseholdSettings, base_url: str, api_key: str
-) -> str:
+def _resolve_album(session, settings: HouseholdSettings, base_url: str, api_key: str) -> str:
     """Find or create the configured album, caching the ID once resolved."""
     if settings.immich_album_id:
         return settings.immich_album_id
