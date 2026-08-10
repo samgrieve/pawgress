@@ -335,12 +335,13 @@ environment variables:
 
 ## Roadmap
 
-None of the following is built yet. It's written down because a feature that
-only exists as a vague intention gets designed badly in a hurry later, and
-because the two rules in [How it's put together](#how-its-put-together) —
-nothing stored that can be derived, local time decided in one place — are much
-easier to hold to if the shape of a feature is agreed before anyone opens an
-editor.
+Everything here is a spec rather than a promise, and a section moves out into
+[What it does](#what-it-does) once it ships. It's written down because a
+feature that only exists as a vague intention gets designed badly in a hurry
+later, and because the two rules in
+[How it's put together](#how-its-put-together) — nothing stored that can be
+derived, local time decided in one place — are much easier to hold to if the
+shape of a feature is agreed before anyone opens an editor.
 
 Phases are build order, not release dates.
 
@@ -356,6 +357,8 @@ Phases are build order, not release dates.
 | [Digest notifications](#digest-notifications) | 0.4+ | One message a day instead of six |
 | [Per-pet goals](#per-pet-goals) | 0.4+ | A target, and a bar showing progress to it |
 | [PWA and offline queue](#pwa-and-offline-queue) | 0.4+ | Taps that survive a wifi blip |
+| [iOS app](#ios-app) | 0.5 | Records the walk properly, in your pocket, offline |
+| [Walk scoring](#walk-scoring) | 0.5 | Distance, regularity, and credit for going somewhere new |
 
 ### Medication tracking
 
@@ -453,8 +456,9 @@ adjustments, rather than a derived value pretending to be authoritative.
 ### GPS walk routes
 
 **Data.** A `walk_trackpoints` table — walk, `recorded_at`, lat, lon, accuracy
-— fed by `POST /api/walks/{id}/track` from the HA Companion app's device
-tracker or an iOS Shortcut.
+— fed by `POST /api/walks/{id}/track`. The [iOS app](#ios-app) is the intended
+source; the HA Companion app's device tracker stays an option for households
+already running one.
 
 **Why.** Milestones currently convert minutes to distance at an assumed pace,
 which is fine until someone spends forty minutes standing in a field. A
@@ -512,6 +516,147 @@ write, show it as pending, replay it when the network returns.
 This needs idempotency keys on the write endpoints first, or a replayed queue
 will cheerfully log the same walk twice.
 
+### iOS app
+
+**Why.** The trackpoints above assume something is producing them, and nothing
+in the house is. A Shortcut can fire when a walk starts but can't hold a
+background location session for forty minutes; the wall tablet is in the
+kitchen while the walk is two miles away. A measured route needs a thing in a
+pocket that knows the walk is happening.
+
+**What it is.** A SwiftUI app — Core Location, MapKit, a Live Activity —
+pointed at your own instance. There's no account and nothing hosted; the base
+URL is yours. It's a client rather than a product, and the web UI stays the
+answer on any other phone.
+
+**Tracking.** `CLLocationManager` with background updates, `activityType =
+.fitness` and a five-metre distance filter, auto-pausing when the dog stops to
+read the news. Elapsed time and distance show on the Lock Screen and in the
+Dynamic Island, because a walk you have to unlock the phone to check is a walk
+people stop bothering to start.
+
+**Offline.** The important one. The entire track buffers on the device and
+uploads as a single submission once the instance is reachable again — usually
+the moment you're back on the house wifi. Nothing about this needs Pawgress
+exposed to the internet, which is the only design that works for the
+households it's for. Bulk submission wants the idempotency keys
+[PWA and offline queue](#pwa-and-offline-queue) already asks for, so they get
+built once and both features use them.
+
+**Pairing.** A `devices` table — name, token hash, created, last seen — and a
+QR code in Settings carrying the base URL and a one-time enrolment code.
+Tokens are revocable per device, because a household password typed into a
+phone once can't be taken back without changing it for everyone.
+
+**Retention.** A configurable window after which raw trackpoints are dropped
+and a walk keeps its distance and its route cells. A dog walked twice a day
+for five years is a great many one-second fixes to carry around in a SQLite
+file on a Raspberry Pi, and nobody re-reads the exact trace of a wet Tuesday.
+
+**Also.** The one-tap feed, potty and walk controls from the kiosk, Home
+Screen widgets, Siri and Shortcuts intents, and an optional one-way export of
+finished walks to Apple Health as workouts.
+
+**Distribution.** Source, plus TestFlight for people who'd rather not build
+it. An App Store listing for a client that refuses to work without a server
+you host yourself is a review conversation, not a feature.
+
+> **Not planned:** push notifications through Apple. APNs needs a developer
+> certificate and a push server, which is a cloud dependency bolted onto an
+> app whose whole premise is not having one — and ntfy, Pushover and the HA
+> companion app already deliver to iOS today. The app raises *local*
+> notifications only: the walk check-in, and a nudge if you've left the house
+> without starting one.
+
+### Walk scoring
+
+The leaderboard currently ranks people by minutes, which rewards holding a
+lead for a long time and nothing else. Once a route is measured there's a
+better question to ask: was the dog walked far enough, often enough, and
+somewhere it hadn't been recently.
+
+**Distance.** Points from measured kilometres, with a soft cap:
+
+```
+distance_points = 10 × min(km, 8) + 3 × max(0, km − 8)
+```
+
+Three kilometres is 30 points; twelve is 92 rather than 120, because a dog
+needs a walk today more than it needs one enormous walk a fortnight ago. Walks
+carrying an assumed distance score on the same scale but keep their method, so
+leaderboards can be filtered to measured walks only — measured and assumed are
+still never silently added together. Auto-closed estimates score nothing,
+which is the rule `counts_for_records` already enforces.
+
+**Freshness.** Trackpoints accurate to within fifty metres map onto geohash
+cells at precision 8 — roughly 38 m by 19 m, fine enough to tell two parallel
+streets apart and coarse enough that both pavements of one street are the same
+place. Every cell a walk visits is weighted by how long it's been since that
+pet was last in it:
+
+| Last visited | Weight |
+| --- | --- |
+| Never | 1.0 |
+| Over 90 days ago | 0.5 |
+| 30 to 90 days ago | 0.25 |
+| Within 30 days | 0.0 |
+
+```
+N           = Σ weights ÷ cells visited        # 0.0 to 1.0
+freshness   = 1 + 0.5 × N                      # 1.0 to 1.5
+walk_points = distance_points × freshness
+```
+
+Novelty is deliberately a *fraction* rather than a count, which is what stops
+the obvious exploit: driving somewhere new, walking two hundred metres and
+driving home earns 1.5× a very small number, and that is still a very small
+number. The multiplier is for taking the dog somewhere different, not for
+being a long way from the house.
+
+**Regularity.** The streak multiplies the day rather than the walk, so
+novelty and consistency can't compound into something silly:
+
+```
+streak_mult = 1 + 0.25 × min(streak_days, 28) ÷ 28    # 1.0 to 1.25
+day_points  = Σ walk_points × streak_mult
+week_bonus  = 50 when distinct walk-days this week ≥ target (default 6)
+```
+
+A streak means what it already means — `current_streak()` in
+`services/stats.py`, including the rule that an empty today hasn't broken
+anything yet. There is no second definition of a consecutive day.
+
+**Credit.** Every participant scores the full walk rather than a share of it.
+Splitting four ways would quietly punish a family for going out together,
+which is the one behaviour least in need of discouraging.
+
+**Data.** A `walk_cells` table — walk, cell — built from the trackpoints when
+a walk is submitted, alongside `walks.distance_m` and the method that produced
+it.
+
+This is the second place the derive-everything rule bends, and like
+[supply tracking](#supply-tracking) it's worth saying why rather than
+pretending otherwise. Neither is a counter: the distance is a measurement that
+records how it was measured, and the cells are an index. Both are rebuilt by
+one function whenever a track changes, so trimming a bad tail off a walk in
+History corrects the distance, the cells, and every score derived from them.
+Summing a million lat/lon pairs on each Stats load is not a design.
+
+Everything above them stays a query. Totals, leaderboards and badges are
+computed from walks, participants and cells against the constants currently in
+Settings, which means changing a constant re-scores history. That's the
+intended trade: a formula that turns out to be wrong stays fixable, rather
+than being baked into a stored total nobody can account for.
+
+**UI.** Points beside minutes on the Stats leaderboards, and a breakdown on
+each walk showing what it scored and why — distance, multiplier, streak. A
+score nobody can explain is a score nobody trusts, and this family will audit
+it.
+
+Build order splits cleanly. Regularity needs no GPS at all and can ship
+against the walks already recorded; distance and freshness follow the
+trackpoints.
+
 ### Not planned
 
 - **Third-party booking integrations.** Per-provider APIs and stored
@@ -522,6 +667,11 @@ will cheerfully log the same walk twice.
   containers, which is cheaper than the permissions model.
 - **Social and sharing features.** The leaderboard is for four people who
   already live together and can needle each other in person.
+- **Apple push notifications.** A certificate and a push server, as above, for
+  a delivery path the existing channels already cover.
+- **Scoring against other households.** As with the leaderboard — and the
+  freshness multiplier only means anything measured against the routes your
+  own dog has actually walked.
 
 ---
 
